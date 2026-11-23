@@ -6,3 +6,6 @@ export_credentials.cfg
 *.exe
 *.pck
 *.tmp
+*.apk
+*.aab
+*.keystore
