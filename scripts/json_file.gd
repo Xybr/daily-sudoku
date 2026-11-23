@@ -19,8 +19,13 @@ extends RefCounted
 ##   newer, missing or non-integer version, or can't be migrated
 ##   (WRONG_VERSION), is copied to "<path>.bad" (replacing an older backup)
 ##   and reported, so the caller can start fresh without losing it. If the
-##   copy fails, the file is renamed to "<path>.bad" instead, so the next
-##   write can never overwrite the only copy.
+##   copy fails, the file is renamed to "<path>.bad" instead. If that fails
+##   too, the result is UNREADABLE (below), so the next write can never
+##   overwrite the only copy.
+## - A temp file left by an interrupted write that carries any valid version
+##   is promoted to the real path and then read like the real file, so a temp
+##   written by a newer build is backed up as WRONG_VERSION, not overwritten.
+##   A temp with no valid version is an unfinished write and is ignored.
 ## - A file that exists but can't be opened (a transient lock: antivirus,
 ##   cloud sync) is retried a few times (IO_ATTEMPTS, IO_RETRY_MSEC apart);
 ##   if it still can't be opened it is UNREADABLE: nothing is backed up or
@@ -61,6 +66,8 @@ const IO_RETRY_MSEC: int = 40
 static var fail_copies: bool = false
 ## Test seam: when true, opening a file for reading fails (UNREADABLE).
 static var fail_opens: bool = false
+## Test seam: when true, renames fail (with fail_copies: no backup possible).
+static var fail_renames: bool = false
 
 
 ## Outcome of read().
@@ -89,12 +96,23 @@ static func read(path: String, version: int, migrations: Dictionary = {}) -> Res
 			push_warning("%s: cannot open the temp file; not saving this session" % tmp)
 			return res
 		var parsed: Variant = _parse_bytes(tmp_bytes)
-		if not parsed is Dictionary or _version_of(parsed) != version:
+		if not parsed is Dictionary or _version_of(parsed) < 0:
 			return res  # unfinished temp: never trusted, overwritten by the next write
 		if _rename(tmp, path) != OK:
+			if _version_of(parsed) != version:
+				# Can't move it out of the way, and the next write would replace it.
+				res.status = Status.UNREADABLE
+				push_warning("%s: cannot promote a version %d temp file; not saving this session"
+					% [tmp, _version_of(parsed)])
+				return res
 			push_warning("%s: cannot promote the recovered temp file" % path)
-		res.status = Status.RECOVERED
-		res.data = parsed
+			res.status = Status.RECOVERED
+			res.data = parsed
+			return res
+		# Promoted: read it as the real file (migrations, newer-version backup).
+		res = read(path, version, migrations)
+		if res.status == Status.OK:
+			res.status = Status.RECOVERED
 		return res
 	var bytes: Variant = _read_bytes(path)
 	if bytes == null:
@@ -103,8 +121,7 @@ static func read(path: String, version: int, migrations: Dictionary = {}) -> Res
 		return res
 	var data: Variant = _parse_bytes(bytes)
 	if not data is Dictionary:
-		res.status = Status.CORRUPT
-		_back_up(path, "unreadable or not a JSON object")
+		res.status = Status.CORRUPT if _back_up(path, "not a JSON object") else Status.UNREADABLE
 		return res
 	var found: int = _version_of(data)
 	if found == version:
@@ -120,8 +137,8 @@ static func read(path: String, version: int, migrations: Dictionary = {}) -> Res
 			res.status = Status.MIGRATED
 			res.data = upgraded
 			return res
-	res.status = Status.WRONG_VERSION
-	_back_up(path, "unsupported version %s" % str(data.get(VERSION_KEY)))
+	var kept: bool = _back_up(path, "unsupported version %s" % str(data.get(VERSION_KEY)))
+	res.status = Status.WRONG_VERSION if kept else Status.UNREADABLE
 	return res
 
 
@@ -135,9 +152,16 @@ static func write(path: String, data: Dictionary) -> bool:
 	var tmp: String = path + TEMP_SUFFIX
 	if not FileAccess.file_exists(path) and FileAccess.file_exists(tmp):
 		# A finished temp from an interrupted write: keep it as the real file
-		# until the new one is complete.
-		if _version_of_file(tmp) >= 0:
-			_rename(tmp, path)
+		# until the new one is complete. One from a newer build is kept as .bad
+		# instead, since this write would replace it.
+		var tmp_version: int = _version_of_file(tmp)
+		if tmp_version >= 0:
+			if _rename(tmp, path) != OK:
+				push_warning("%s: cannot move the old temp file aside; not writing" % tmp)
+				return false
+			if tmp_version > _version_of(data) and not back_up_bad(path):
+				push_warning("%s: cannot keep the newer version %d file; not writing" % [path, tmp_version])
+				return false
 	var f: FileAccess = null
 	for _attempt in IO_ATTEMPTS:
 		f = FileAccess.open(tmp, FileAccess.WRITE)
@@ -162,7 +186,8 @@ static func write(path: String, data: Dictionary) -> bool:
 
 ## Keep `path` as "<path>.bad" so the caller can start fresh: a copy, or if
 ## copying fails, a rename (the original is then gone, but never lost).
-## Returns false only if neither worked.
+## Returns false only if neither worked: the caller must then not write `path`
+## (treat it as read-only), or the only copy would be overwritten.
 static func back_up_bad(path: String) -> bool:
 	if _copy(path, path + BAD_SUFFIX):
 		return true
@@ -177,10 +202,15 @@ static func is_int(v: Variant, max_abs: float = MAX_SAFE_INT) -> bool:
 	return typeof(v) == TYPE_FLOAT and is_finite(v) and float(v) == floorf(v) and absf(v) <= max_abs
 
 
-static func _back_up(path: String, reason: String) -> void:
+## Back up a bad file before starting fresh. Returns whether a copy was kept;
+## if not, read() reports UNREADABLE so the file is never overwritten.
+static func _back_up(path: String, reason: String) -> bool:
 	var saved: bool = back_up_bad(path)
-	push_warning("%s: %s; starting fresh (%s)" % [path, reason,
-		"copy kept as " + path + BAD_SUFFIX if saved else "could not keep a copy"])
+	if saved:
+		push_warning("%s: %s; starting fresh (copy kept as %s)" % [path, reason, path + BAD_SUFFIX])
+	else:
+		push_warning("%s: %s, and no copy could be kept; not saving this session" % [path, reason])
+	return saved
 
 
 ## Copy a file by reading and writing it (retrying a locked open), so a
@@ -205,6 +235,8 @@ static func _copy(from: String, to: String) -> bool:
 static func _rename(from: String, to: String) -> Error:
 	var err: Error = FAILED
 	for _attempt in IO_ATTEMPTS:
+		if fail_renames:
+			return FAILED
 		err = DirAccess.rename_absolute(from, to)
 		if err == OK:
 			return OK

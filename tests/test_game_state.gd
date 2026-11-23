@@ -537,7 +537,7 @@ func _test_cursor(t: TestRunner) -> void:
 	t.check("cursor: resuming at an edge reselects the cursor cell", g.selected == 80)
 
 
-## What a Stage 3 hint will do: push the move, lock the cell, raise the floor.
+## What a hint does: push the move, lock the cell, raise the floor.
 func _fake_hint(g: GameState, cell: int) -> void:
 	var sol: int = g.puzzle.solution[cell]
 	g.history.append(GameState.Move.new(cell, g.entries[cell], sol))

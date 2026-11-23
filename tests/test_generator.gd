@@ -207,7 +207,7 @@ func _test_serialization(t: TestRunner) -> void:
 	t.check("serialize: empty dict rejected", Puzzle.from_dict({}) == null)
 
 
-## Generation on several threads at once (as Stage 4 will do) matches
+## Generation on several threads at once (as the game does) matches
 ## generation on this thread.
 func _test_thread_matches(t: TestRunner) -> void:
 	var date: String = "2026-02-14"

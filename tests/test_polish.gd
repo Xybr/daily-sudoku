@@ -54,6 +54,8 @@ var ft: FakeTime
 func run(t: TestRunner) -> void:
 	_test_settings_file(t)
 	_test_json_rename_fallback(t)
+	_test_json_no_backup_possible(t)
+	_test_json_newer_temp(t)
 	_test_unreadable_files(t)
 	await _test_unreadable_in_main(t)
 	await _test_legacy_name_kept(t)
@@ -204,6 +206,79 @@ func _test_json_rename_fallback(t: TestRunner) -> void:
 	JsonFile.fail_copies = false
 	t.check("json: migration backup by rename when the copy fails", mig.status == JsonFile.Status.MIGRATED
 		and U.read_text(mig_path + ".v1.bak") == "{\"version\": 1, \"a\": 2}")
+
+
+## Neither the .bad copy nor the rename works: the file is UNREADABLE (left
+## as is) and its store never overwrites it this session.
+func _test_json_no_backup_possible(t: TestRunner) -> void:
+	dir = U.temp_dir("nobackup")
+	var path: String = dir.path_join("f.json")
+	U.write_text(path, "garbage{")
+	JsonFile.fail_copies = true
+	JsonFile.fail_renames = true
+	var corrupt: JsonFile.Result = t.quietly(func() -> JsonFile.Result: return JsonFile.read(path, 1))
+	U.write_text(path, "{\"version\": 9}")
+	var newer: JsonFile.Result = t.quietly(func() -> JsonFile.Result: return JsonFile.read(path, 1))
+	var save_path: String = dir.path_join("save.json")
+	U.write_text(save_path, "{\"version\": 9, \"games\": []}")
+	var store := SaveStore.new(save_path)
+	t.quietly(store.load_file)
+	var rec_path: String = dir.path_join("records.json")
+	U.write_text(rec_path, JSON.stringify({"version": 1, "games": [{"date": "x"}]}))
+	var rec_store := SaveStore.new(rec_path)
+	t.quietly(rec_store.load_file)
+	var board_path: String = dir.path_join("board.json")
+	U.write_text(board_path, JSON.stringify({"version": 1, "entries": [{"name": 5}]}))
+	var board := Leaderboard.new(board_path)
+	t.quietly(board.load_file)
+	JsonFile.fail_copies = false
+	JsonFile.fail_renames = false
+	t.check("no backup: corrupt file -> UNREADABLE, untouched", corrupt.status == JsonFile.Status.UNREADABLE
+		and not FileAccess.file_exists(path + ".bad"))
+	t.check("no backup: newer version -> UNREADABLE, untouched", newer.status == JsonFile.Status.UNREADABLE
+		and U.read_text(path) == "{\"version\": 9}")
+	t.check("no backup: newer save -> store read-only, save refused, file kept", store.read_only
+		and not store.save_file() and U.read_text(save_path) == "{\"version\": 9, \"games\": []}")
+	t.check("no backup: dropped records -> store read-only, file kept", rec_store.dropped_records == 1
+		and rec_store.read_only and not rec_store.save_file() and U.read_text(rec_path).contains("\"x\""))
+	t.check("no backup: dropped entries -> leaderboard read-only, file kept", board.read_only
+		and not board.save_file() and U.read_text(board_path).contains("\"name\""))
+
+
+## A temp file left by a newer build is promoted and then backed up as .bad,
+## never overwritten; an older one is promoted and migrated.
+func _test_json_newer_temp(t: TestRunner) -> void:
+	dir = U.temp_dir("newertemp")
+	var path: String = dir.path_join("f.json")
+	U.write_text(path + ".tmp", "{\"version\": 5, \"z\": 1}")
+	var res: JsonFile.Result = t.quietly(func() -> JsonFile.Result: return JsonFile.read(path, 1))
+	t.check("newer temp (read): backed up as .bad, starts fresh", res.status == JsonFile.Status.WRONG_VERSION
+		and U.read_text(path + ".bad") == "{\"version\": 5, \"z\": 1}"
+		and not FileAccess.file_exists(path + ".tmp"))
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path + ".bad")
+	U.write_text(path + ".tmp", "{\"version\": 5, \"z\": 2}")
+	t.check("newer temp (write): kept as .bad before the write", t.quietly(
+		func() -> bool: return JsonFile.write(path, {"version": 1}))
+		and U.read_text(path + ".bad") == "{\"version\": 5, \"z\": 2}"
+		and JSON.parse_string(U.read_text(path)).get("version") == 1.0)
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path + ".bad")
+	U.write_text(path + ".tmp", "{\"version\": 5, \"z\": 3}")
+	JsonFile.fail_renames = true
+	var stuck: JsonFile.Result = t.quietly(func() -> JsonFile.Result: return JsonFile.read(path, 1))
+	var wrote: bool = t.quietly(func() -> bool: return JsonFile.write(path, {"version": 1}))
+	JsonFile.fail_renames = false
+	t.check("newer temp that can't be moved: UNREADABLE, write refused, temp kept",
+		stuck.status == JsonFile.Status.UNREADABLE and not wrote
+		and U.read_text(path + ".tmp") == "{\"version\": 5, \"z\": 3}")
+	DirAccess.remove_absolute(path + ".tmp")
+	U.write_text(path + ".tmp", "{\"version\": 1, \"a\": 2}")
+	var steps: Dictionary = {1: func(d: Dictionary) -> Dictionary: return d}
+	var old: JsonFile.Result = JsonFile.read(path, 2, steps)
+	t.check("older temp: promoted and migrated", old.status == JsonFile.Status.MIGRATED
+		and old.data.get("version") == 2 and FileAccess.file_exists(path)
+		and not FileAccess.file_exists(path + ".tmp"))
 
 
 ## A file that exists but can't be opened (a lock) is left alone and never

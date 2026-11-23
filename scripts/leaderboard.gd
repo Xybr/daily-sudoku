@@ -135,9 +135,13 @@ func load_file() -> void:
 		seen[e.daily_key()] = true
 		entries.append(e)
 	if dropped_entries > 0:
-		JsonFile.back_up_bad(path)
-		push_warning("%s: %d unreadable or duplicate entr(ies) skipped (file copied to %s)" % [path,
-			dropped_entries, path + JsonFile.BAD_SUFFIX])
+		if JsonFile.back_up_bad(path):
+			push_warning("%s: %d unreadable or duplicate entr(ies) skipped (file copied to %s)" % [path,
+				dropped_entries, path + JsonFile.BAD_SUFFIX])
+		else:
+			read_only = true  # no copy kept: never overwrite the only one
+			push_warning("%s: %d unreadable or duplicate entr(ies) skipped and no copy could be kept; not saving this session"
+				% [path, dropped_entries])
 
 
 func save_file() -> bool:

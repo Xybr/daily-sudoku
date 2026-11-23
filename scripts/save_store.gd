@@ -84,10 +84,15 @@ func load_file() -> void:
 		if not (rec is Dictionary and _load_record(rec)):
 			dropped_records += 1
 	if dropped_records > 0:
-		# Keep what couldn't be read: the next save overwrites the file.
-		JsonFile.back_up_bad(path)
-		push_warning("%s: %d unreadable record(s) skipped (file copied to %s)" % [path, dropped_records,
-			path + JsonFile.BAD_SUFFIX])
+		# Keep what couldn't be read: the next save overwrites the file. If no
+		# copy can be kept, don't save this session.
+		if JsonFile.back_up_bad(path):
+			push_warning("%s: %d unreadable record(s) skipped (file copied to %s)" % [path, dropped_records,
+				path + JsonFile.BAD_SUFFIX])
+		else:
+			read_only = true
+			push_warning("%s: %d unreadable record(s) skipped and no copy could be kept; not saving this session"
+				% [path, dropped_records])
 
 
 ## Validate and keep one record; false if it is dropped.
