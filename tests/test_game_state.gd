@@ -1,7 +1,7 @@
 extends RefCounted
 ## Unit tests for scripts/game_state.gd: selection, highlight toggle rules,
 ## filling, overwrite, erase, undo, mistakes and penalties, pad counts,
-## completion, signals, and to_dict / from_dict.
+## completion, signals, pause gate, hints, and to_dict / from_dict.
 
 ## Pure logic: runs on a worker thread (see run_tests.gd).
 const RUN_ON_THREAD: bool = true
@@ -14,6 +14,8 @@ class Spy extends RefCounted:
 	var changed: int = 0
 	var moves: int = 0
 	var mistakes: Array[int] = []
+	var hinted: Array[int] = []
+	var paused: Array[bool] = []
 	var completed: int = 0
 	var order: Array[String] = []
 	var _game: GameState
@@ -26,6 +28,12 @@ class Spy extends RefCounted:
 		game.move_made.connect(_on_move_made)
 		game.mistake_made.connect(_on_mistake_made)
 		game.completed.connect(_on_completed)
+		game.hinted.connect(_on_hinted)
+		game.paused_changed.connect(_on_paused_changed)
+
+	## Total signals of any kind received.
+	func total() -> int:
+		return order.size()
 
 	func _on_changed() -> void:
 		changed += 1
@@ -38,6 +46,14 @@ class Spy extends RefCounted:
 	func _on_mistake_made(cell: int) -> void:
 		mistakes.append(cell)
 		_log("mistake_made")
+
+	func _on_hinted(cell: int) -> void:
+		hinted.append(cell)
+		_log("hinted")
+
+	func _on_paused_changed(is_paused: bool) -> void:
+		paused.append(is_paused)
+		_log("paused_changed")
 
 	func _on_completed() -> void:
 		completed += 1
@@ -65,6 +81,13 @@ func run(t: TestRunner) -> void:
 	_test_signal_order(t)
 	_test_cursor(t)
 	_test_hint_model(t)
+	_test_pause(t)
+	_test_pause_gate(t)
+	_test_hint_selected(t)
+	_test_hint_fallback(t)
+	_test_hint_determinism(t)
+	_test_hint_undo_floor(t)
+	_test_hint_completes(t)
 	_test_time_format(t)
 	_test_serialization(t)
 	_test_corrupt(t)
@@ -321,9 +344,10 @@ func _json_round_trip(g: GameState) -> GameState:
 	return GameState.from_dict(parsed) if parsed is Dictionary else null
 
 
-## A game with entries, a wrong digit, an erase and an overwrite.
+## A game with entries, a wrong digit, an erase, an overwrite and some time.
 func _played_game() -> GameState:
 	var g: GameState = U.fixed_game()
+	g.add_elapsed(83.4567)
 	g.click_cell(2)
 	g.press_digit(9)
 	g.click_cell(2)
@@ -354,6 +378,14 @@ func _test_serialization(t: TestRunner) -> void:
 		back.entries == g.entries and back.wrong_marks == g.wrong_marks and back.mistakes == g.mistakes
 		and back.undo_floor == g.undo_floor and back.hint_cells == g.hint_cells)
 	t.check("save: history equal", hist_ok)
+	t.check("save: elapsed kept to the millisecond", is_equal_approx(back.elapsed, 83.457)
+		and back.score_seconds() == g.score_seconds(), str(back.elapsed))
+	t.check("save: written as whole milliseconds", g.to_dict()["elapsed_ms"] == 83457)
+	var paused_game: GameState = _played_game()
+	paused_game.set_paused(true)
+	var unpaused: GameState = _json_round_trip(paused_game)
+	t.check("save: pause is UI state, not saved", unpaused != null and not unpaused.paused
+		and not paused_game.to_dict().has("paused"))
 	t.check("save: puzzle equal", back.puzzle.givens == g.puzzle.givens
 		and back.puzzle.solution == g.puzzle.solution and back.puzzle.date == g.puzzle.date)
 	t.check("save: selection and highlight not restored",
@@ -377,7 +409,8 @@ func _test_corrupt(t: TestRunner) -> void:
 		"mistakes fractional", "unpenalised wrong entry", "history not array", "history record short",
 		"history broken chain", "history on a given", "history digit out of range", "history no-op record",
 		"undo floor too high", "undo floor negative", "hint cell on a given", "hint cell not filled",
-		"hint cell out of range", "hint cell duplicate"]
+		"hint cell out of range", "hint cell duplicate", "old version 1 save", "elapsed missing",
+		"elapsed negative", "elapsed fractional ms", "elapsed string", "elapsed huge", "elapsed NaN"]
 	for case_name in cases:
 		var broken: Dictionary = _corrupt(case_name, good.duplicate(true))
 		t.check("save corrupt: %s rejected" % case_name, GameState.from_dict(broken) == null)
@@ -449,6 +482,21 @@ func _corrupt(case_name: String, d: Dictionary) -> Dictionary:
 			d["hint_cells"] = [81]
 		"hint cell duplicate":
 			d["hint_cells"] = [2, 2]
+		"old version 1 save":
+			d["version"] = 1
+			d.erase("elapsed_ms")
+		"elapsed missing":
+			d.erase("elapsed_ms")
+		"elapsed negative":
+			d["elapsed_ms"] = -1
+		"elapsed fractional ms":
+			d["elapsed_ms"] = 1000.5
+		"elapsed string":
+			d["elapsed_ms"] = "1000"
+		"elapsed huge":
+			d["elapsed_ms"] = 1e300
+		"elapsed NaN":
+			d["elapsed_ms"] = NAN
 		_:
 			assert(false, "unknown case " + case_name)
 	return d
@@ -529,3 +577,288 @@ func _test_time_format(t: TestRunner) -> void:
 	t.check("time: short minutes", TimeFormat.format_time(60, true) == "1:00"
 		and TimeFormat.format_time(30, true) == "0:30" and TimeFormat.format_time(3660, true) == "1:01:00")
 	t.check("time: negative clamps to 0", TimeFormat.format_time(-5) == "00:00")
+
+
+func _test_pause(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	var spy := Spy.new(g)
+	t.check("pause: fresh game not paused, can pause", not g.paused and g.can_pause())
+	g.set_paused(true)
+	t.check("pause: set_paused fires changed then paused_changed", g.paused
+		and spy.order == ["changed", "paused_changed"] and spy.paused == [true], str(spy.order))
+	g.set_paused(true)
+	t.check("pause: pausing twice fires nothing", spy.total() == 2)
+	g.toggle_pause()
+	t.check("pause: toggle resumes", not g.paused and spy.paused == [true, false])
+	t.check("pause: no move_made (not an edit)", spy.moves == 0)
+	_fill_all(g)
+	var before: int = spy.total()
+	g.set_paused(true)
+	g.toggle_pause()
+	t.check("pause: a complete game can't be paused", not g.paused and not g.can_pause() and spy.total() == before)
+
+
+## Every intent is a no-op while paused: no state change and no signal.
+func _test_pause_gate(t: TestRunner) -> void:
+	var intents: Dictionary[String, Callable] = {
+		"click_cell open": func(g: GameState) -> void: g.click_cell(3),
+		"click_cell selected": func(g: GameState) -> void: g.click_cell(2),
+		"click_cell given": func(g: GameState) -> void: g.click_cell(0),
+		"select": func(g: GameState) -> void: g.select(7),
+		"deselect": func(g: GameState) -> void: g.deselect(),
+		"move_selection": func(g: GameState) -> void: g.move_selection(1, 0),
+		"toggle_highlight": func(g: GameState) -> void: g.toggle_highlight(5),
+		"press_digit": func(g: GameState) -> void: g.press_digit(7),
+		"erase": func(g: GameState) -> void: g.erase(),
+		"undo": func(g: GameState) -> void: g.undo(),
+		"hint": func(g: GameState) -> void: g.hint(),
+		"add_elapsed": func(g: GameState) -> void: g.add_elapsed(5.0),
+	}
+	for intent_name: String in intents:
+		# Selected filled cell with history, so erase / undo / hint would act.
+		var g: GameState = U.fixed_game()
+		g.click_cell(2)
+		g.press_digit(4)
+		g.click_cell(2)
+		g.toggle_highlight(3)
+		g.set_paused(true)
+		var snap: Array = _snapshot(g)
+		var spy := Spy.new(g)
+		intents[intent_name].call(g)
+		t.check("pause gate: %s is a no-op while paused" % intent_name, _snapshot(g) == snap and spy.total() == 0)
+	var p: GameState = U.fixed_game()
+	p.click_cell(2)
+	p.press_digit(4)
+	p.click_cell(2)
+	p.set_paused(true)
+	t.check("pause gate: can_undo / can_erase / can_hint false, and the calls refuse",
+		not p.can_undo() and not p.can_erase() and not p.can_hint() and p.hint() == GameState.NO_CELL
+		and not p.erase() and not p.undo())
+	p.set_paused(false)
+	t.check("pause gate: everything allowed again after resume", p.can_undo() and p.can_erase() and p.can_hint())
+
+
+## Everything an intent could change, for before / after comparisons.
+func _snapshot(g: GameState) -> Array:
+	return [JSON.stringify(g.to_dict()), g.selected, g.highlight, g.cursor, g.paused, g.elapsed]
+
+
+func _test_hint_selected(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	var spy := Spy.new(g)
+	g.click_cell(2)  # empty, solution 4
+	var cell: int = g.hint()
+	t.check("hint: fills the selected empty cell with its solution", cell == 2 and g.entries[2] == 4
+		and g.is_hinted(2) and g.is_locked(2) and g.hints() == 1)
+	t.check("hint: +60 s, no mistake", g.penalty_seconds() == GameState.HINT_PENALTY_SECONDS and g.mistakes == 0)
+	t.check("hint: then deselects, highlights the digit, cursor on the cell", g.selected == GameState.NO_CELL
+		and g.highlight == 4 and g.cursor == 2)
+	t.check("hint: signals changed, hinted, move_made", spy.order.slice(spy.order.size() - 3)
+		== ["changed", "hinted", "move_made"] and spy.hinted == [2], str(spy.order))
+	t.check("hint: pushes a Move and raises the undo floor", g.history.size() == 1 and g.history[0].cell == 2
+		and g.history[0].before == 0 and g.history[0].after == 4 and g.undo_floor == 1)
+
+	# A wrong entry selected: replaced; the mistake (and its penalty) stays.
+	g.click_cell(3)
+	var wrong: int = U.wrong_digit(g, 3)
+	g.press_digit(wrong)
+	g.click_cell(3)
+	t.check("hint: target is the selected wrong cell", g.hint_target() == 3)
+	t.check("hint: replaces the wrong digit", g.hint() == 3 and g.entries[3] == g.puzzle.solution[3]
+		and not g.is_wrong(3) and g.mistakes == 1 and g.wrong_marks[3] == SudokuGrid.bit(wrong))
+	t.check("hint: wrong + hint penalties both kept", g.penalty_seconds() == 30 + 2 * 60)
+	var m: GameState.Move = g.history[g.history.size() - 1]
+	t.check("hint: its move records the wrong digit it replaced", m.cell == 3 and m.before == wrong)
+
+	# A correct entry selected: not worth a hint, so the fallback rule picks.
+	g.click_cell(5)
+	g.press_digit(g.puzzle.solution[5])
+	g.click_cell(5)
+	var target: int = g.hint_target()
+	t.check("hint: selected correct entry -> fallback cell instead", target != 5 and target >= 0
+		and g.entries[target] == 0 and not g.is_locked(target) and _min_cells(_candidate_counts(g)).has(target))
+	g.select(0)  # a given under the keyboard cursor
+	t.check("hint: selected given -> same fallback cell", g.selected == 0 and g.hint_target() == target)
+	g.select(2)  # a hinted cell under the keyboard cursor
+	t.check("hint: selected hinted cell -> same fallback cell", g.selected == 2 and g.hint_target() == target)
+	t.check("hint: fallback hint fills that cell", g.hint() == target and g.is_hinted(target))
+	g.toggle_highlight(1)
+	g.click_cell(target)
+	t.check("hint: clicking a hinted cell only toggles its digit", g.selected == GameState.NO_CELL
+		and g.highlight == g.puzzle.solution[target])
+
+
+## Candidate count of every empty-or-wrong cell, from givens and correct
+## digits only (an independent copy of the rule), as {cell: count}.
+func _candidate_counts(g: GameState) -> Dictionary[int, int]:
+	var known := PackedInt32Array()
+	known.resize(81)
+	for i in 81:
+		var v: int = g.value_at(i)
+		known[i] = v if v == g.puzzle.solution[i] else 0
+	var out: Dictionary[int, int] = {}
+	for i in 81:
+		if known[i] == 0:
+			var used: int = 0
+			for j in 81:
+				if known[j] != 0 and SudokuGrid.is_peer(i, j):
+					used |= SudokuGrid.bit(known[j])
+			out[i] = SudokuGrid.popcount(SudokuGrid.ALL_DIGITS & ~used)
+	return out
+
+
+## Cells with the fewest candidates, ascending.
+func _min_cells(counts: Dictionary[int, int]) -> Array[int]:
+	var best: int = 10
+	for c: int in counts:
+		best = mini(best, counts[c])
+	var out: Array[int] = []
+	for c: int in counts:
+		if counts[c] == best:
+			out.append(c)
+	out.sort()
+	return out
+
+
+func _test_hint_fallback(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	var ties: Array[int] = _min_cells(_candidate_counts(g))
+	var target: int = g.hint_target()
+	t.check("hint fallback: picks a cell with the fewest candidates", ties.has(target),
+		"target %d, ties %s" % [target, str(ties)])
+	t.check("hint fallback: the fixed puzzle has a tie to break", ties.size() > 1, str(ties))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Daily.fnv1a32("12345:hint:0".to_utf8_buffer())
+	t.check("hint fallback: tie broken by an RNG seeded from puzzle seed + hint count",
+		target == ties[rng.randi_range(0, ties.size() - 1)])
+
+	# Wrong entries don't count: wrong digits placed in the target's peers
+	# (its own solution digit, which a naive count would rule out) leave the
+	# choice exactly as it was, since wrong cells count as empty.
+	var a: GameState = U.fixed_game()
+	var b: GameState = U.fixed_game()
+	for game: GameState in [a, b]:
+		for d: int in [4, 6, 8]:
+			var c: int = U.empty_cell_for(game, d)
+			game.click_cell(c)
+			game.press_digit(d)
+	var a_target: int = a.hint_target()
+	var sol: int = b.puzzle.solution[a_target]
+	var poisoned: int = 0
+	for peer in SudokuGrid.peers_of(a_target):
+		if b.value_at(peer) == 0 and poisoned < 3:
+			b.click_cell(peer)
+			b.press_digit(sol)
+			poisoned += 1
+	t.check("hint fallback: wrong copies of the target's digit sit in its peers", poisoned == 3 and b.mistakes == 3)
+	t.check("hint fallback: wrong entries don't change the counts or the pick",
+		_candidate_counts(a) == _candidate_counts(b) and b.hint_target() == a_target)
+	var naive := PackedInt32Array()
+	naive.resize(81)
+	for i in 81:
+		naive[i] = b.value_at(i)
+	t.check("hint fallback: a naive count (wrong digits included) would exclude the true digit",
+		SudokuGrid.candidates(naive, a_target) & SudokuGrid.bit(sol) == 0)
+	t.check("hint fallback: hint fills the target with its true digit", b.hint() == a_target
+		and b.entries[a_target] == sol)
+
+	# A wrong cell is itself eligible (it counts as empty).
+	var w: GameState = U.fixed_game()
+	var first: int = ties[0]
+	w.click_cell(first)
+	w.press_digit(U.wrong_digit(w, first))
+	t.check("hint fallback: wrong cells stay eligible", _candidate_counts(w).has(first)
+		and _min_cells(_candidate_counts(w)) == ties and w.hint_target() == target)
+
+
+func _test_hint_determinism(t: TestRunner) -> void:
+	var a: GameState = U.fixed_game()
+	var b: GameState = U.fixed_game()
+	var seq_a: Array[int] = []
+	var seq_b: Array[int] = []
+	for _i in 8:
+		seq_a.append(a.hint())
+		seq_b.append(b.hint())
+	t.check("hint determinism: same game, same hint sequence", seq_a == seq_b and not seq_a.has(-1), str(seq_a))
+
+	# Save after a few moves and hints; the restored game hints identically.
+	var g: GameState = U.fixed_game()
+	g.click_cell(2)
+	g.press_digit(U.wrong_digit(g, 2))
+	g.hint()
+	g.hint()
+	g.click_cell(3)
+	g.press_digit(g.puzzle.solution[3])
+	var back: GameState = _json_round_trip(g)
+	t.check("hint determinism: game with hints round-trips", back != null and back.hints() == 2
+		and back.hint_cells == g.hint_cells and back.undo_floor == g.undo_floor)
+	if back == null:
+		return
+	var orig_seq: Array[int] = []
+	var back_seq: Array[int] = []
+	for _i in 6:
+		orig_seq.append(g.hint())
+		back_seq.append(back.hint())
+	t.check("hint determinism: resumed game reproduces the next hints", orig_seq == back_seq, str(orig_seq))
+
+	var r0: RandomNumberGenerator = U.fixed_game().hint_rng()
+	var h1: GameState = U.fixed_game()
+	h1.hint()
+	t.check("hint determinism: RNG seed changes with the hint count", r0.seed != h1.hint_rng().seed)
+	var other: Puzzle = U.fixed_puzzle()
+	other.seed_value = 999
+	t.check("hint determinism: RNG seed changes with the puzzle seed",
+		GameState.new(other).hint_rng().seed != r0.seed)
+
+
+func _test_hint_undo_floor(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	g.click_cell(2)
+	g.press_digit(4)
+	g.click_cell(3)
+	g.press_digit(U.wrong_digit(g, 3))
+	g.click_cell(3)
+	var cell: int = g.hint()
+	t.check("hint floor: hint over the wrong cell", cell == 3 and g.undo_floor == 3)
+	t.check("hint floor: undo can't cross the hint", not g.can_undo() and not g.undo()
+		and g.entries[3] == g.puzzle.solution[3] and g.entries[2] == 4)
+	g.click_cell(5)
+	g.press_digit(7)
+	g.click_cell(7)
+	g.press_digit(2)
+	t.check("hint floor: later moves undo down to the floor", g.undo() and g.undo() and not g.undo()
+		and g.entries[5] == 0 and g.entries[7] == 0 and g.history.size() == 3)
+	g.select(3)
+	t.check("hint floor: hinted cell can't be erased", not g.can_erase() and not g.erase())
+	g.press_digit(1)
+	t.check("hint floor: a digit on the hinted cell only toggles the highlight",
+		g.entries[3] == g.puzzle.solution[3] and g.highlight == 1)
+
+
+func _test_hint_completes(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	var last: int = -1
+	for i in 81:
+		if not g.is_locked(i):
+			last = i
+	for i in 81:
+		if not g.is_locked(i) and i != last:
+			g.click_cell(i)
+			g.press_digit(g.puzzle.solution[i])
+	var spy := Spy.new(g)
+	var cell: int = g.hint()
+	t.check("hint complete: the last open cell is hinted and completes the puzzle", cell == last
+		and g.is_complete() and spy.completed == 1)
+	t.check("hint complete: signals changed, hinted, completed, move_made",
+		spy.order == ["changed", "hinted", "completed", "move_made"], str(spy.order))
+	t.check("hint complete: no hints once complete", not g.can_hint() and g.hint() == GameState.NO_CELL
+		and g.hint_target() == GameState.NO_CELL and g.hints() == 1)
+	var all: GameState = U.fixed_game()
+	var n: int = 0
+	while not all.is_complete() and n < 100:
+		all.hint()
+		n += 1
+	t.check("hint complete: hinting every cell solves the puzzle", all.is_complete() and n == 51
+		and all.hints() == 51 and all.penalty_seconds() == 51 * 60)
+	var back: GameState = _json_round_trip(all)
+	t.check("hint complete: all-hint game round-trips as complete", back != null and back.is_complete())

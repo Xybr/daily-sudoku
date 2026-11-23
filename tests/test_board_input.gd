@@ -74,9 +74,22 @@ func _check_sync(t: TestRunner, screen: GameScreen, label: String) -> void:
 	if screen.undo_button.disabled == s.can_undo() or screen.erase_button.disabled == s.can_erase():
 		ok = false
 		detail = "button enabled state"
-	if screen.mistakes_label.text.find("Mistakes: %d" % s.mistakes) != 0:
+	if screen.mistakes_label.text != "Mistakes: %d" % s.mistakes:
 		ok = false
 		detail = "mistakes label"
+	if screen.hints_label.text != "Hints: %d" % s.hints():
+		ok = false
+		detail = "hints label"
+	var pen: int = s.penalty_seconds()
+	if screen.penalty_label.text != ("" if pen == 0 else "+" + TimeFormat.format_time(pen, true)):
+		ok = false
+		detail = "penalty label"
+	if screen.time_label.text != TimeFormat.format_time(floori(s.elapsed)):
+		ok = false
+		detail = "time label"
+	if screen.hint_button.disabled == s.can_hint() or screen.pause_button.disabled == s.can_pause():
+		ok = false
+		detail = "hint / pause enabled state"
 	t.check("sync (%s): views match state" % label, ok, detail)
 
 
@@ -295,8 +308,8 @@ func _test_mistake_view(t: TestRunner) -> void:
 	_click_cell(t, screen, cell)
 	_click_pad(t, screen, wrong)
 	var p: Palette = UiTheme.palette
-	t.check("mistake: red digit and HUD count", screen.board.digit_color(cell) == p.digit_wrong
-		and screen.mistakes_label.text.begins_with("Mistakes: 1") and screen.mistakes_label.text.contains("+0:30"))
+	t.check("mistake: red digit, HUD count and penalty", screen.board.digit_color(cell) == p.digit_wrong
+		and screen.mistakes_label.text == "Mistakes: 1" and screen.penalty_label.text == "+0:30")
 	t.check("mistake: wrong entry shows on its digit's highlight",
 		s.highlight == wrong and screen.board.cell_fill(cell) == p.tint_highlight)
 	_check_sync(t, screen, "mistake")
@@ -309,23 +322,29 @@ func _test_mistake_view(t: TestRunner) -> void:
 
 
 ## After clicking a pad button, keys that would activate or move focus to a
-## focused Button (Space, Enter, arrows) must not re-trigger it.
+## focused Button (Space, Enter, arrows) must not re-trigger it. (Space is the
+## pause key, so it pauses instead.)
 func _test_focus(t: TestRunner) -> void:
 	var screen: GameScreen = await _spawn(t)
 	var s: GameState = screen.state
 	_click_pad(t, screen, 5)
 	t.check("focus: pad click took no focus", t.root.gui_get_focus_owner() == null and s.highlight == 5)
-	for k: Key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_TAB]:
+	for k: Key in [KEY_ENTER, KEY_KP_ENTER, KEY_TAB]:
 		U.tap_key(k)
-	t.check("focus: Space / Enter / Tab don't re-trigger the pad button", s.highlight == 5)
+	t.check("focus: Enter / Tab don't re-trigger the pad button", s.highlight == 5)
+	U.tap_key(KEY_SPACE)
+	t.check("focus: Space pauses rather than pressing the pad button", s.paused and s.highlight == 5)
+	U.tap_key(KEY_SPACE)
+	t.check("focus: Space again resumes", not s.paused and s.highlight == 5)
 	U.tap_key(KEY_DOWN)
 	t.check("focus: arrow moves the board cursor, not button focus", s.selected == 40 and s.highlight == 5
 		and t.root.gui_get_focus_owner() == null)
 	U.click_control(t, screen.undo_button)
-	U.tap_key(KEY_SPACE)
+	U.click_control(t, screen.pause_button)
+	U.click_control(t, screen.pause_overlay.resume_button)
 	U.tap_key(KEY_ENTER)
-	t.check("focus: action buttons take no focus either", t.root.gui_get_focus_owner() == null
-		and s.history.is_empty() and s.selected == 40)
+	t.check("focus: action, pause and resume buttons take no focus either",
+		t.root.gui_get_focus_owner() == null and s.history.is_empty() and s.selected == 40 and not s.paused)
 	await _free(t, screen)
 
 
@@ -340,7 +359,10 @@ func _test_completion(t: TestRunner) -> void:
 			var k: Key = (KEY_0 + s.puzzle.solution[i]) as Key
 			U.tap_key(k)
 	t.check("complete: solved by real input", s.is_complete() and done[0] == 1)
-	t.check("complete: Solved! shown", screen.status_label.visible and screen.status_label.text == "Solved!")
+	t.check("complete: celebration plays, Solved panel waits for it", screen.is_celebrating()
+		and not screen.solved_panel.visible)
+	screen.finish_celebration()
+	t.check("complete: Solved panel shown", screen.solved_panel.visible and not screen.is_celebrating())
 	_check_sync(t, screen, "complete")
 	var dimmed: bool = true
 	for d in range(1, 10):
@@ -386,7 +408,8 @@ func _test_rebind(t: TestRunner) -> void:
 		fresh.changed.get_connections().size() == 3 and fresh.completed.get_connections().size() == 1)
 	old.click_cell(2)
 	old.press_digit(U.wrong_digit(old, 2))
-	t.check("rebind: old game's moves don't reach the HUD", screen.mistakes_label.text == "Mistakes: 0")
+	t.check("rebind: old game's moves don't reach the HUD", screen.mistakes_label.text == "Mistakes: 0"
+		and screen.penalty_label.text == "")
 	_click_cell(t, screen, 2)
 	t.check("rebind: input goes to the new game", fresh.selected == 2 and old.selected == -1)
 	screen.bind(fresh)

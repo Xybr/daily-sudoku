@@ -44,6 +44,22 @@ const HUD_FONT_SIZE: int = 22
 const STATUS_FONT_SIZE: int = 34
 const CORNER_RADIUS: int = 10
 
+const TIME_FONT_SIZE: int = 52
+const PENALTY_FONT_SIZE: int = 26
+## "Solved · mm:ss" line in the HUD of the read-only review.
+const REVIEW_FONT_SIZE: int = 34
+## Pause button in the HUD's time row (one pad column wide).
+const HUD_BUTTON_SIZE: Vector2 = Vector2(100.0, 52.0)
+const PAUSE_TITLE_FONT_SIZE: int = 44
+const PAUSE_NOTE_FONT_SIZE: int = 18
+const PANEL_WIDTH: float = 380.0
+const PANEL_ROW_FONT_SIZE: int = 22
+const PANEL_TOTAL_FONT_SIZE: int = 28
+## Length of the completion wave across the board, in seconds.
+const CELEBRATION_SECONDS: float = 0.8
+## Width of the wave front, as a fraction of the sweep (0-1).
+const CELEBRATION_WAVE_WIDTH: float = 0.35
+
 
 ## A rounded flat box for buttons and panels.
 static func box(bg: Color, border: Color, border_width: int = 1, radius: int = CORNER_RADIUS) -> StyleBoxFlat:
@@ -53,6 +69,17 @@ static func box(bg: Color, border: Color, border_width: int = 1, radius: int = C
 	sb.set_border_width_all(border_width)
 	sb.set_corner_radius_all(radius)
 	sb.anti_aliasing = true
+	return sb
+
+
+## The Solved panel's box: palette panel colours, a soft shadow and padding.
+static func panel_box() -> StyleBoxFlat:
+	var p: Palette = palette
+	var sb: StyleBoxFlat = box(p.panel_bg, p.panel_border, 1, CORNER_RADIUS + 4)
+	sb.shadow_color = p.panel_shadow
+	sb.shadow_size = 18
+	sb.shadow_offset = Vector2(0, 6)
+	sb.set_content_margin_all(28.0)
 	return sb
 
 

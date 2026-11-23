@@ -35,14 +35,44 @@
 - Penalties are charged once per (cell, wrong digit) pair. Putting the same wrong digit back into the same cell (after erase, overwrite or undo) doesn't add another penalty; a different wrong digit does.
 - Erase keeps the selection, and undo leaves the selection as it is.
 - A hint is an ordinary move in the undo history. It then raises the undo floor, so nothing before it can be undone, and no later move may touch a hinted cell.
-- **Hint** (button, H): fills one cell with the correct digit for a **+60 s** penalty. It uses the selected cell if one is selected and it isn't already correct. Otherwise it picks the empty cell with the fewest candidates, choosing among ties with a deterministic per-puzzle RNG. A hinted cell is locked like a given but drawn in a distinct colour. The hint count is shown in the HUD.
+- **Hint** (button, H): fills one cell with the correct digit for a **+60 s** penalty. It uses the selected cell if one is selected, it isn't locked, and it isn't already correct. Otherwise it picks the empty-or-wrong cell with the fewest candidates, choosing among ties with a deterministic per-puzzle RNG. A hinted cell is locked like a given but drawn in a distinct colour. The hint count is shown in the HUD.
+  - Candidates for the hint are counted from the givens and correct digits only. Wrong entries count as empty, so they can never make a cell look impossible, and the solution digit is always a candidate.
+  - Tie-break RNG seed = FNV-1a of `"<puzzle seed>:hint:<hints so far>"`, so a resumed game gives the same hint.
+  - A hint on a wrong cell replaces the wrong digit. The mistake and its +30 s stay.
+  - After a hint nothing is selected, the hinted digit is highlighted (like a pad fill), and the keyboard cursor sits on the hinted cell.
+  - No hints while paused or once complete. A hint that fills the last cell completes the puzzle.
 - The puzzle is complete when every cell matches the solution. The timer stops, the board plays a short celebration, and the results screen appears.
-- Once complete, the board is frozen: no selection, entries or undo. Clicking a cell or pressing a digit only toggles the highlight.
+  - Celebration: a tint wave sweeps the board diagonally from the top-left (0.8 s). Then a "Solved!" panel over the board shows Time, Mistakes n × 30 s, Hints n × 60 s and Total, with a Continue button (`SolvedPanel.continue_requested`, re-emitted by `GameScreen`). Stage 4 swaps the panel for the results screen. Re-opening an already solved game shows the panel without the wave.
+- Once complete, the board is frozen: no selection, entries, undo, hints or pause. Clicking a cell or pressing a digit only toggles the highlight. Completing clears the selection and the highlight.
 
 ### Timer and pause
 - The timer starts when the board first appears and counts real playing time only. **Score time = elapsed + 30 s × mistakes + 60 s × hints.** The HUD shows elapsed time, with penalties shown separately (e.g. `04:12  +1:00`).
 - **Pause** (button, P or Space) stops the timer and **hides the board** behind a "Paused" overlay with a Resume button. The window losing focus pauses the game automatically.
 - Times are shown as `mm:ss` (`h:mm:ss` from one hour).
+- Decisions (Stage 3):
+  - `GameState.elapsed` holds the time. `GameScreen` measures **wall time** with a `TimerClock` (`Time.get_ticks_usec`, injectable for tests). It samples the clock every frame, and also on `GameState.timing_will_change`, which fires just before `paused` or completion flips. Each interval is charged to the run state at its **start**. So a stall with the board visible is charged in full, even when a focus-out pause, P or the completing move is handled before the next frame. Time counts only in PLAY, while the screen is visible and the game is neither paused nor complete. The first interval after `bind()` is skipped, because the board isn't on screen yet. `add_elapsed()` also refuses time while paused or complete, and refuses negative or non-finite values.
+  - **Gap cap: 60 s.** No interval between samples is charged more than a minute, so an OS sleep that never sent a focus-out doesn't charge hours. A frozen board can therefore cost at most a minute, but it is never free.
+  - Score time = whole elapsed seconds + 30 s × mistakes + 60 s × hints (`GameState.score_seconds()`).
+  - Saved as `elapsed_ms` (whole milliseconds, an int that survives JSON exactly). The save format moved to version 2. Version 1 saves are rejected, not migrated, because no save was ever written before Stage 4.
+  - Pause is a `GameState.paused` flag. Every intent is a no-op while it is set. Pause isn't saved, and a complete game can't be paused.
+  - While paused, the board draws no tints or digits, and an opaque overlay ("Paused", Resume button, "or press P / Space") covers it and swallows clicks. The pad blanks its counts and shows no pressed or dimmed digit. Hint / Erase / Undo are disabled. The HUD Pause button reads "Resume".
+  - Keys while paused: P and Space resume. Every other key, Esc included, does nothing. Esc never resumes (no surprise reveal) and never leaves. Stage 4 may route Esc-while-paused to Back.
+  - Auto-pause: `NOTIFICATION_APPLICATION_FOCUS_OUT` pauses. That notification is propagated to every node and is also sent on minimise. `WM_WINDOW_FOCUS_OUT` only reaches Window nodes. As a backup, a per-frame check pauses when a window that had focus has lost it or is minimised. A window that never had focus (headless, or a launch that didn't get focus) isn't auto-paused, and its time counts. Regaining focus doesn't resume.
+  - HUD layout (right column): difficulty · date; a big time with the penalty beside it in red (`+1:30`, blank when 0) and the Pause button; "Mistakes: n" and "Hints: n". Below the pad: Hint, Erase, Undo (one pad column each).
+  - **Save hook**: `GameScreen.save_requested` is the one place Stage 4 saves. It fires in PLAY only:
+    - after every move (`move_made`; the completing move's `move_made` comes after `completed`, so this also covers completion);
+    - on pause, and before `back_requested`;
+    - on `NOTIFICATION_WM_CLOSE_REQUEST`;
+    - every 10 s of play (whenever `floori(elapsed / 10)` grows).
+    It never fires on `changed`. Each emission first charges the time so far.
+  - **Review mode**: `bind(game, GameScreen.Mode.REVIEW)` is the read-only view of a solved daily.
+    - The HUD shows "Solved · mm:ss" (the score time) in place of the time row, and hides the action row. There is no Solved panel or celebration.
+    - No clock, no pause, no saves. The only intents are highlight toggles (cell click, pad, digit keys). Esc emits `back_requested`. `continue_requested` never fires, so a review can't add a second leaderboard entry.
+  - **Start paused**: `bind(game, mode, start_paused)` pauses before anything is drawn or connected, so the board never flashes and no save is requested.
+    - A game resumed by clicking its title card starts **unpaused**. The app always opens on the title screen, so nothing resumes automatically at launch.
+  - Completing clears the highlight, so no pad key looks pressed on the Solved screen.
+  - A hidden game screen ignores keys and focus loss. `bind()` called before `_ready` is applied in `_ready`. With no game bound, the pad is disabled.
+  - Stage 4: the Back confirmation must pause the game first, so the board is hidden and the clock stops behind the dialog. Keep subwindows embedded (the default), so a confirm dialog doesn't take the application's focus.
 
 ### Daily flow, saving, leaderboard
 - **Title screen**: today's date and three difficulty cards. Each card shows its state: *Not started*, *In progress — mm:ss*, or *Solved — mm:ss (rank #n)*. There is also a Leaderboard button.
@@ -71,8 +101,8 @@
 | Erase | Erase button | Delete / Backspace / 0 |
 | Undo | Undo button | Ctrl+Z |
 | Hint | Hint button | H |
-| Pause / resume | Pause button | P / Space |
-| Back to title | Back button | Esc when nothing is selected (saves; asks to confirm while timing) |
+| Pause / resume | Pause button, Resume on the overlay | P / Space |
+| Back to title | Back button | Esc when nothing is selected and not paused (saves; asks to confirm while timing) |
 
 ## Architecture
 ```
@@ -91,14 +121,17 @@ sudoku/
     timer_clock.gd          # pausable elapsed-time accounting (testable with injected deltas)
     save_store.gd           # user:// JSON load/save for progress + settings (path injectable for tests)
     leaderboard.gd          # entries, sorting, top-N queries, persistence (path injectable)
-    board_view.gd           # Control: draws grid, hit-testing, emits cell_clicked
+    board_view.gd           # Control: draws grid, hit-testing, emits cell_clicked; celebration wave
+    pause_overlay.gd        # Control: opaque "Paused" cover over the board with Resume
+    solved_panel.gd         # PanelContainer: "Solved!" time breakdown + Continue (Stage 4 replaces it)
+    result_breakdown.gd     # VBox: Time / Mistakes / Hints / Total rows (Solved panel now, results screen later)
     number_pad.gd           # Control: 9 buttons, toggle visuals, remaining counts
     game_screen.gd, title_screen.gd, results_screen.gd, leaderboard_screen.gd, main.gd
     theme.gd                # colours / sizes in one place
   tests/
     run_tests.gd            # same pattern as pong: runtime-loaded suites, watchdog, fail on any logged error
     test_util.gd, test_grid.gd, test_solver.gd, test_generator.gd, test_game_state.gd,
-    test_clock.gd, test_save.gd, test_leaderboard.gd, test_board_input.gd, test_screens.gd
+    test_clock.gd, test_save.gd, test_leaderboard.gd, test_board_input.gd, test_game_screen.gd, test_screens.gd
 ```
 Rule: game logic (`game_state.gd` and everything below it) never touches nodes. Views only read state and send intents, so all the rules can be unit-tested headless.
 
@@ -129,5 +162,6 @@ Each stage runs this gauntlet before the next stage may start (same method as `.
 5. The gate also runs Godot headless (`D:\Games\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`, v4.7.2) from `C:\Users\mdyer\Dev\Godot`: `--headless --path sudoku --import`, `--headless --path sudoku --script res://tests/run_tests.gd`, and `--headless --path sudoku --quit-after 600`. Visual changes are also checked by rendering frames with `--write-movie` from a temporary harness (which must release every input it presses, and is deleted afterwards). All must exit 0 with no errors in the output.
 
 ## Status
+- [x] Stage 3 — gate PASS after one fix round (573/573 tests). The wall-clock TimerClock charges each interval by the run state at its start. The interval is flushed on `timing_will_change` before pause or completion, so a stall before focus-out, P or the final move is charged. A single gap is capped at 60 s, and the first interval after bind is skipped. Pause hides the board digits and pad counts. Focus loss auto-pauses (edge-triggered). Hint: +60 s, locked, sets the undo floor, deterministic tie-break. HUD shows time plus penalty. A 0.8 s celebration wave leads into the Solved panel (ResultBreakdown). For Stage 4: `GameScreen.save_requested` is the single autosave hook (moves, pause, back, close, 10 s checkpoints); `bind(game, mode, start_paused)` with PLAY and REVIEW modes. Carried into Stage 4: call `_close_interval()` before a rebind swaps the clock.
 - [x] Stage 2 — gate PASS after one fix round (364/364 tests). GameState is a node-free model with a cursor, an undo floor, hints stored as history moves, and to_dict/from_dict that replays the history to validate. BoardView, NumberPad and GameScreen bind and rebind safely, with a runtime Palette/UiTheme ready for Stage 5's dark mode. Fixes: the keyboard cursor continues from the last cell after a fill; highlight contrast is at least 4.16:1 for every digit colour; signals fire changed, then mistake_made, then completed, then move_made; digits fall back to the physical key. Note: the count on the active pad button is 4.16:1 (just under AA for small text).
 - [x] Stage 1 — gate PASS after one fix round (156/156 tests; 157/157 with `--sample=30`). Over 200 days × 3 difficulties every puzzle was exact (no fallbacks), unique, logically solvable and sound. Generation: Easy ~5 ms, Medium avg 115 / max 531 ms, Hard avg 327 / max 1528 ms. Hard stalls: 2:153 3:33 4:6, plus 8 with one stall that need a triple or X-wing. Fixes: Hard graded by stall episodes rather than step count. Test runner watchdog now polls a deadline every frame, can run suites on threads and has a backup watchdog thread; a hang exits nonzero. `Puzzle` model in `puzzle.gd` with `date` and validated `to_dict`/`from_dict`. Generator has a `CancelToken`, `MAX_ATTEMPTS` 250, and never ships a puzzle the logic solver can't finish. `Daily.add_days` / `is_valid_date_string`. Renderer is `gl_compatibility`. Gate: `--sample=30` is the full sample; the default run is 10 days.

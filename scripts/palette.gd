@@ -48,6 +48,18 @@ var pad_done_modulate: Color
 
 var solved: Color
 
+# HUD, pause overlay, Solved panel, celebration.
+## The penalty next to the time ("+1:30").
+var text_penalty: Color
+## Opaque cover over the board while paused.
+var pause_bg: Color
+var panel_bg: Color
+var panel_border: Color
+## Drop shadow under the Solved panel.
+var panel_shadow: Color
+## Peak tint of the completion wave.
+var tint_celebrate: Color
+
 
 ## The clean light theme (the default).
 static func light() -> Palette:
@@ -84,4 +96,11 @@ static func light() -> Palette:
 	p.pad_done_modulate = Color(1, 1, 1, 0.38)
 
 	p.solved = Color("#0b6e4c")
+
+	p.text_penalty = Color("#b91c1c")
+	p.pause_bg = Color("#f7f9fc")
+	p.panel_bg = Color("#ffffff")
+	p.panel_border = Color("#d3d9e4")
+	p.panel_shadow = Color(0.12, 0.15, 0.2, 0.18)
+	p.tint_celebrate = Color("#bfe8d2")
 	return p

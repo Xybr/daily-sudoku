@@ -108,17 +108,22 @@ func _style(d: int) -> void:
 	_count_labels[d - 1].add_theme_color_override(&"font_color", p.pad_count_active if active else p.pad_count)
 
 
+## Counts, pressed looks and dimming from the state. With no game, or while
+## it is paused, the pad gives nothing away: no counts (they would reveal
+## progress), no pressed or dimmed buttons, and the buttons are disabled.
 func _refresh() -> void:
 	if buttons.is_empty():
 		return
+	var shown: bool = state != null and not state.paused
 	var counts := PackedInt32Array()
-	if state != null:
+	if shown:
 		counts = state.remaining_counts()
 	for d in range(1, 10):
-		var active: bool = state != null and state.highlight == d
+		var active: bool = shown and state.highlight == d
 		if active != _active[d - 1]:
 			_active[d - 1] = active
 			_style(d)
-		var left: int = counts[d] if state != null else 9
-		_count_labels[d - 1].text = str(left) if state != null else ""
+		var left: int = counts[d] if shown else 9
+		_count_labels[d - 1].text = str(left) if shown else ""
 		buttons[d - 1].modulate = UiTheme.palette.pad_done_modulate if left == 0 else Color.WHITE
+		buttons[d - 1].disabled = not shown

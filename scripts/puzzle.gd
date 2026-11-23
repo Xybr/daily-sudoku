@@ -35,6 +35,12 @@ var exact: bool = false
 var generator_version: int = GENERATOR_VERSION
 
 
+## The difficulty to show the player: the honest `grade`, or the requested
+## `difficulty` if the puzzle somehow has no valid grade.
+func display_difficulty() -> int:
+	return grade if Daily.is_valid_difficulty(grade) else difficulty
+
+
 func to_dict() -> Dictionary:
 	var tech: Dictionary = {}
 	for k: String in techniques:

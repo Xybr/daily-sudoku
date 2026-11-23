@@ -1,14 +1,15 @@
 class_name GameState
 extends RefCounted
 ## The rules of one game in progress: the puzzle, the player's entries,
-## mistakes and their penalties, the undo history, the selected cell and the
-## highlighted digit. Plain data plus signals; never touches nodes, so every
-## rule is unit-testable headless (tests/test_game_state.gd). Views read it and
-## call the intent methods (click_cell, press_digit, erase, undo, ...).
+## mistakes and their penalties, hints, the undo history, play time, pause,
+## the selected cell and the highlighted digit. Plain data plus signals; never
+## touches nodes, so every rule is unit-testable headless
+## (tests/test_game_state.gd). Views read it and call the intent methods
+## (click_cell, press_digit, erase, undo, hint, set_paused, ...).
 ##
 ## Rules (PLAN.md "Rules and behaviour"), plus the decisions PLAN.md left open:
 ## - Cell first. Clicking an empty or player cell selects it; clicking the
-##   selected cell again deselects. Clicking a locked cell (a given, or later a
+##   selected cell again deselects. Clicking a locked cell (a given or a
 ##   hinted cell) toggles the highlight of its digit and clears the selection,
 ##   so the next pad press can never fill a cell the player is not looking at.
 ## - press_digit(d) with no selection toggles the highlight of d (one digit at a
@@ -25,32 +26,65 @@ extends RefCounted
 ##   penalised (cell, digit) pairs. Undo never refunds.
 ## - Undo reverts the last entry or erase, without depth limit, but never
 ##   below `undo_floor`. Undo leaves the selection alone; erase keeps it.
-## - Hints (Stage 3) are ordinary Moves in `history`: a hint pushes its move,
-##   adds the cell to `hint_cells` and raises undo_floor to history.size(),
-##   which is how "undo can't reach past a hint" works. No move above the
-##   floor may touch a hinted cell (from_dict checks this).
+## - Hints are ordinary Moves in `history`: a hint pushes its move, adds the
+##   cell to `hint_cells` and raises undo_floor to history.size(), which is
+##   how "undo can't reach past a hint" works. No move above the floor may
+##   touch a hinted cell (from_dict checks this). hint() fills the selected
+##   cell if it is open and not already correct (a wrong digit is replaced;
+##   its earlier penalty stays). Otherwise it fills the empty-or-wrong cell
+##   with the fewest candidates, counted from the givens and correct digits
+##   only (so wrong entries can't make a cell look impossible), choosing among
+##   ties with an RNG seeded from the puzzle seed and the hint count, so a
+##   resumed game picks the same cell. Afterwards nothing is selected, the
+##   hinted digit is highlighted (like a pad fill) and the keyboard cursor
+##   sits on the hinted cell.
+## - Pause: while `paused`, every intent (selection, digits, highlight, erase,
+##   undo, hint) is a no-op. A complete game can't be paused. `paused` is UI
+##   state and isn't saved.
+## - Time: `elapsed` (seconds of real play) is plain data, advanced by the
+##   screen's TimerClock through add_elapsed(), which ignores time while
+##   paused or complete. score_seconds() = whole elapsed seconds + 30 s per
+##   mistake + 60 s per hint.
 ## - Keyboard cursor: `cursor` remembers the last selected cell (not saved).
 ##   An arrow with no selection moves on from the cursor, so typing a digit
 ##   (which deselects) and then an arrow continues from where you were; only a
 ##   game that never had a selection starts at r5c5.
-## - Once complete, the board is frozen: entries, erase, undo and selection are
-##   ignored; clicking any cell or pressing a digit only toggles the highlight.
+## - Once complete, the board is frozen: entries, erase, undo, hints, pause
+##   and selection are ignored; clicking any cell or pressing a digit only
+##   toggles the highlight. Completing clears the selection and highlight.
 
 ## Signals fire only after the state is fully updated, in this order:
-## changed, mistake_made, completed, move_made.
+## changed, mistake_made, hinted, completed, move_made. A pause toggle fires
+## changed, then paused_changed. timing_will_change fires before either
+## (see its docs).
 
-## Anything a view draws changed (entries, selection, highlight). Emitted once
-## per intent that changed something.
+## The run state (paused / complete) is about to flip; `paused` and
+## is_complete() still hold their old values. The play clock closes its
+## current interval here, so time up to this instant is charged to the state
+## that was in force during it (e.g. a stall before a focus-out pause).
+signal timing_will_change
+
+## Anything a view draws changed (entries, selection, highlight, pause).
+## Emitted once per intent that changed something.
 signal changed
 ## A wrong entry was penalised (+MISTAKE_PENALTY_SECONDS) in `cell`.
 signal mistake_made(cell: int)
+## `cell` was filled by a hint (+HINT_PENALTY_SECONDS).
+signal hinted(cell: int)
 ## Every cell now matches the solution. Emitted once, before the final
 ## move_made, so an autosave on move_made already sees the game complete.
 signal completed
-## Persistent state changed (an entry, erase or undo): the autosave hook.
+## Persistent state changed (an entry, erase, undo or hint): the autosave hook.
 signal move_made
+## The game was paused or resumed (Stage 4 saves on pause).
+signal paused_changed(is_paused: bool)
 
-const SAVE_VERSION: int = 1
+## 2: adds `elapsed_ms`. Version 1 saves are rejected, not migrated: saving only
+## arrives in Stage 4, so no version 1 save was ever written.
+const SAVE_VERSION: int = 2
+## Sanity bound on a saved elapsed time (one year), so a corrupt number can't
+## overflow when read back.
+const MAX_SAVED_ELAPSED_MS: float = 365.0 * 24.0 * 3600.0 * 1000.0
 const MISTAKE_PENALTY_SECONDS: int = 30
 const HINT_PENALTY_SECONDS: int = 60
 const NO_CELL: int = -1
@@ -78,12 +112,17 @@ var entries: PackedInt32Array = PackedInt32Array()
 var wrong_marks: PackedInt32Array = PackedInt32Array()
 ## Penalised wrong entries (== total bits in wrong_marks).
 var mistakes: int = 0
-## Cells filled by hints (Stage 3). Locked like givens.
+## Cells filled by hints, in order. Locked like givens.
 var hint_cells: PackedInt32Array = PackedInt32Array()
 ## Undo stack, oldest first.
 var history: Array[Move] = []
-## undo() never pops below this many moves (raised by hints in Stage 3).
+## undo() never pops below this many moves (raised by every hint).
 var undo_floor: int = 0
+## Seconds of play so far (finite, >= 0). Grows only through add_elapsed().
+var elapsed: float = 0.0
+## While true every intent is ignored and views must not show the board.
+## Not saved.
+var paused: bool = false
 ## Selected cell or NO_CELL. Not saved.
 var selected: int = NO_CELL
 ## Highlighted digit 1-9 or NO_DIGIT. Not saved.
@@ -95,6 +134,8 @@ var cursor: int = NO_CELL
 var _complete: bool = false
 ## Cell penalised by the current intent, emitted by _after_change.
 var _pending_mistake: int = NO_CELL
+## Cell hinted by the current intent, emitted by _after_change.
+var _pending_hint: int = NO_CELL
 
 
 ## A fresh game of `p` (must be a valid Puzzle with givens and solution).
@@ -164,17 +205,37 @@ func penalty_seconds() -> int:
 	return mistakes * MISTAKE_PENALTY_SECONDS + hints() * HINT_PENALTY_SECONDS
 
 
+## Whole seconds of play (what the HUD shows).
+func elapsed_seconds() -> int:
+	return floori(elapsed)
+
+
+## The time that ranks: whole elapsed seconds plus penalty_seconds().
+func score_seconds() -> int:
+	return elapsed_seconds() + penalty_seconds()
+
+
 func is_complete() -> bool:
 	return _complete
 
 
 func can_undo() -> bool:
-	return not _complete and history.size() > undo_floor
+	return _accepts_edits() and history.size() > undo_floor
 
 
 ## True if erase() would clear something (a selected, filled player cell).
 func can_erase() -> bool:
-	return not _complete and selected != NO_CELL and not is_locked(selected) and entries[selected] != 0
+	return _accepts_edits() and selected != NO_CELL and not is_locked(selected) and entries[selected] != 0
+
+
+## True if hint() would fill a cell (not paused, not complete).
+func can_hint() -> bool:
+	return _accepts_edits()
+
+
+## True if the game can be paused or resumed (it isn't complete).
+func can_pause() -> bool:
+	return not _complete
 
 
 ## True if `i` shares a row, column or box with the selected cell (or is it).
@@ -185,10 +246,12 @@ func is_in_selection_area(i: int) -> bool:
 
 
 # --- Intents -----------------------------------------------------------------
+# Every intent starts at the pause gate: `if paused: return` (directly, or via
+# _accepts_edits() / can_*()).
 
 ## A click on cell `i` (board view).
 func click_cell(i: int) -> void:
-	if i < 0 or i >= SudokuGrid.SIZE:
+	if paused or i < 0 or i >= SudokuGrid.SIZE:
 		return
 	if _complete or is_locked(i):
 		var d: int = value_at(i)
@@ -204,14 +267,14 @@ func click_cell(i: int) -> void:
 ## Select cell `i` (any cell, including givens, as the keyboard cursor may).
 ## Ignored once complete.
 func select(i: int) -> void:
-	if _complete or i < 0 or i >= SudokuGrid.SIZE or i == selected:
+	if not _accepts_edits() or i < 0 or i >= SudokuGrid.SIZE or i == selected:
 		return
 	_set_selected(i)
 	changed.emit()
 
 
 func deselect() -> void:
-	if selected == NO_CELL:
+	if paused or selected == NO_CELL:
 		return
 	selected = NO_CELL
 	changed.emit()
@@ -221,7 +284,7 @@ func deselect() -> void:
 ## selection it moves on from `cursor` (the last selected cell), or selects
 ## CENTER_CELL if there never was one. The cursor may rest on givens.
 func move_selection(d_row: int, d_col: int) -> void:
-	if _complete:
+	if not _accepts_edits():
 		return
 	var from: int = selected if selected != NO_CELL else cursor
 	if from == NO_CELL:
@@ -238,7 +301,7 @@ func move_selection(d_row: int, d_col: int) -> void:
 
 ## Toggle the highlight of digit `d`: on, off, or moved from another digit.
 func toggle_highlight(d: int) -> void:
-	if d < 1 or d > 9:
+	if paused or d < 1 or d > 9:
 		return
 	_set_highlight(NO_DIGIT if highlight == d else d)
 	changed.emit()
@@ -246,7 +309,7 @@ func toggle_highlight(d: int) -> void:
 
 ## A pad button or digit key. See the class docs for the rules.
 func press_digit(d: int) -> void:
-	if d < 1 or d > 9:
+	if paused or d < 1 or d > 9:
 		return
 	if _complete or selected == NO_CELL or is_locked(selected):
 		toggle_highlight(d)
@@ -278,7 +341,98 @@ func undo() -> bool:
 	return true
 
 
+## Fill one cell with its solution digit for +HINT_PENALTY_SECONDS (see the
+## class docs for which cell). Returns the hinted cell, or NO_CELL if hints
+## aren't allowed now (paused or complete).
+func hint() -> int:
+	if not can_hint():
+		return NO_CELL
+	var cell: int = hint_target()
+	var d: int = puzzle.solution[cell]
+	var before: int = entries[cell]
+	entries[cell] = d
+	history.append(Move.new(cell, before, d))
+	hint_cells.append(cell)
+	undo_floor = history.size()
+	selected = NO_CELL
+	cursor = cell
+	_set_highlight(d)
+	_pending_hint = cell
+	_after_change(true)
+	return cell
+
+
+## The cell hint() would fill now: the selected cell if it is open and not
+## already correct, else the empty-or-wrong cell with the fewest candidates
+## (ties broken by hint_rng()). NO_CELL if the game is complete.
+func hint_target() -> int:
+	if _complete:
+		return NO_CELL
+	if selected != NO_CELL and not is_locked(selected) and entries[selected] != puzzle.solution[selected]:
+		return selected
+	# Candidates from givens and correct digits only: the solution digit is
+	# always among them, so every open cell has at least one.
+	var known := PackedInt32Array()
+	known.resize(SudokuGrid.SIZE)
+	for i in SudokuGrid.SIZE:
+		var v: int = value_at(i)
+		known[i] = v if v == puzzle.solution[i] else 0
+	var best: int = 10
+	var ties := PackedInt32Array()
+	for i in SudokuGrid.SIZE:
+		if known[i] != 0:
+			continue
+		var n: int = SudokuGrid.popcount(SudokuGrid.candidates(known, i))
+		if n < best:
+			best = n
+			ties.clear()
+		if n == best:
+			ties.append(i)
+	if ties.size() == 1:
+		return ties[0]
+	return ties[hint_rng().randi_range(0, ties.size() - 1)]
+
+
+## The tie-break RNG for the next hint: seeded from the puzzle seed and the
+## number of hints so far (FNV-1a, stable across engine versions), so the
+## same position always gives the same hint, before and after a save.
+func hint_rng() -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Daily.fnv1a32(("%d:hint:%d" % [puzzle.seed_value, hints()]).to_utf8_buffer())
+	return rng
+
+
+## Pause or resume. Pausing a complete game is ignored.
+func set_paused(p: bool) -> void:
+	if p == paused or (p and _complete):
+		return
+	timing_will_change.emit()
+	paused = p
+	changed.emit()
+	paused_changed.emit(paused)
+
+
+func toggle_pause() -> void:
+	set_paused(not paused)
+
+
+## Add `seconds` of play (from the screen's TimerClock). Ignored while paused
+## or complete, and for non-finite or non-positive values, so time only grows,
+## and only during play.
+func add_elapsed(seconds: float) -> void:
+	if paused or _complete or not is_finite(seconds) or seconds <= 0.0:
+		return
+	elapsed += seconds
+
+
 # --- Internals ---------------------------------------------------------------
+
+## Gate for intents that edit the board or move the selection: not paused and
+## not complete. (Highlight toggles check only `paused`: they stay allowed on
+## a complete board.)
+func _accepts_edits() -> bool:
+	return not paused and not _complete
+
 
 ## Put `d` (0 = clear) in open cell `i`, recording it for undo and
 ## penalising a new wrong digit. Returns false (and does nothing) if the cell
@@ -308,18 +462,24 @@ func _set_selected(i: int) -> void:
 
 
 ## Finish an intent: settle completion, then emit changed, mistake_made,
-## completed, move_made (see the signal docs).
+## hinted, completed, move_made (see the signal docs).
 func _after_change(moved: bool) -> void:
 	var just_completed: bool = false
 	if moved and not _complete and _all_correct():
+		timing_will_change.emit()
 		_complete = true
 		selected = NO_CELL
+		highlight = NO_DIGIT
 		just_completed = true
 	var mistake_cell: int = _pending_mistake
 	_pending_mistake = NO_CELL
+	var hint_cell: int = _pending_hint
+	_pending_hint = NO_CELL
 	changed.emit()
 	if mistake_cell != NO_CELL:
 		mistake_made.emit(mistake_cell)
+	if hint_cell != NO_CELL:
+		hinted.emit(hint_cell)
 	if just_completed:
 		completed.emit()
 	if moved:
@@ -335,8 +495,8 @@ func _all_correct() -> bool:
 
 # --- Serialization -----------------------------------------------------------
 
-## JSON-safe snapshot for the save file (selection and highlight are UI state
-## and not saved).
+## JSON-safe snapshot for the save file (selection, highlight and pause are UI
+## state and not saved).
 func to_dict() -> Dictionary:
 	var marks: Array = []
 	for m in wrong_marks:
@@ -353,23 +513,33 @@ func to_dict() -> Dictionary:
 		"hint_cells": Array(hint_cells),
 		"history": hist,
 		"undo_floor": undo_floor,
+		# Whole milliseconds: an int survives any JSON writer exactly (a float
+		# may be cut to a few significant digits), and rounding never moves the
+		# whole second shown or ranked down.
+		"elapsed_ms": roundi(elapsed * 1000.0),
 	}
 
 
 ## Rebuild a game from to_dict() output (numbers may be floats after JSON).
 ## Returns null, without logging, if anything is missing, mistyped or
-## inconsistent: entries on givens, history that doesn't replay to the
-## entries, unpenalised wrong entries, marks on givens or on solution digits,
-## a mistake count that doesn't match the marks, hinted cells that aren't
-## correct, an out-of-range undo floor, or an undoable move on a hinted cell.
+## inconsistent: another version, entries on givens, history that doesn't
+## replay to the entries, unpenalised wrong entries, marks on givens or on
+## solution digits, a mistake count that doesn't match the marks, hinted
+## cells that aren't correct, an out-of-range undo floor, an undoable move on
+## a hinted cell, or an elapsed time that isn't a whole number of
+## milliseconds in [0, MAX_SAVED_ELAPSED_MS].
 static func from_dict(data: Dictionary) -> GameState:
 	if not _is_int(data.get("version")) or int(data["version"]) != SAVE_VERSION:
 		return null
 	if typeof(data.get("puzzle")) != TYPE_DICTIONARY or typeof(data.get("entries")) != TYPE_STRING \
 			or typeof(data.get("wrong_marks")) != TYPE_ARRAY or not _is_int(data.get("mistakes")) \
 			or typeof(data.get("hint_cells")) != TYPE_ARRAY or typeof(data.get("history")) != TYPE_ARRAY \
-			or not _is_int(data.get("undo_floor")):
+			or not _is_int(data.get("undo_floor")) or not _is_int(data.get("elapsed_ms")):
 		return null
+	var ms: float = float(data["elapsed_ms"])
+	if ms < 0.0 or ms > MAX_SAVED_ELAPSED_MS:
+		return null
+	var secs: float = ms / 1000.0
 	var p: Puzzle = Puzzle.from_dict(data["puzzle"])
 	if p == null:
 		return null
@@ -439,9 +609,12 @@ static func from_dict(data: Dictionary) -> GameState:
 	if gs.undo_floor < 0 or gs.undo_floor > gs.history.size():
 		return null
 	# Undo can't reach past a hint: nothing undoable may touch a hinted cell.
+	# (A hinted cell holds its solution digit and the replay starts empty, so
+	# its last move exists, and so lies below the floor.)
 	for k in range(gs.undo_floor, gs.history.size()):
 		if gs.hint_cells.has(gs.history[k].cell):
 			return null
+	gs.elapsed = secs
 	gs._complete = gs._all_correct()
 	return gs
 

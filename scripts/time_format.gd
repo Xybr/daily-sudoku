@@ -14,3 +14,8 @@ static func format_time(seconds: int, short_minutes: bool = false) -> String:
 	if h > 0:
 		return "%d:%02d:%02d" % [h, m, sec]
 	return ("%d:%02d" if short_minutes else "%02d:%02d") % [m, sec]
+
+
+## A penalty as "+m:ss" (e.g. "+1:30"), or "" for none.
+static func format_penalty(seconds: int) -> String:
+	return "" if seconds <= 0 else "+" + format_time(seconds, true)
