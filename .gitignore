@@ -1,0 +1,8 @@
+# Godot editor/import cache (regenerated on import)
+.godot/
+
+# Export output and credentials
+export_credentials.cfg
+*.exe
+*.pck
+*.tmp
