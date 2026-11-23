@@ -14,11 +14,11 @@ config/name="Daily Sudoku"
 config/description="Three daily Sudoku puzzles with local leaderboards."
 config/version="1.0.0"
 run/main_scene="res://scenes/main.tscn"
-config/icon="res://icon.svg"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.7")
 boot_splash/bg_color=Color(0.933333, 0.945098, 0.964706, 1)
 boot_splash/show_image=false
-config/quit_on_go_back=false
+config/icon="res://icon.svg"
 
 [display]
 
@@ -30,7 +30,7 @@ window/handheld/orientation=6
 
 [rendering]
 
-textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.933333, 0.945098, 0.964706, 1)
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.933333, 0.945098, 0.964706, 1)
