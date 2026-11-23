@@ -17,7 +17,7 @@ var submitted: bool = false
 ## SOLVED and submitted: all-time rank for the difficulty (0 = not found,
 ## e.g. the leaderboard file was lost).
 var rank: int = 0
-## SOLVED from a leaderboard entry alone (no saved game to review).
+## SOLVED from a leaderboard entry alone (no complete saved game to review).
 var board_only: bool = false
 
 
@@ -27,10 +27,11 @@ static func build(store: SaveStore, board: Leaderboard, p_date: String, p_diffic
 	s.difficulty = p_difficulty
 	var entry: Leaderboard.Entry = board.find_daily(p_date, p_difficulty)
 	var game: GameState = store.get_game(p_date, p_difficulty)
-	if game == null:
+	if game == null or (entry != null and not game.is_complete()):
 		if entry != null:
-			# On the board but not in the save (lost, reset or pruned): it was
-			# solved here, so it counts as solved and can't be played again.
+			# On the board but not in the save (lost, reset or pruned), or
+			# saved unfinished (e.g. an older save restored): it was solved
+			# here, so it counts as solved and can't be played again.
 			s.state = State.SOLVED
 			s.submitted = true
 			s.score_s = entry.score_s

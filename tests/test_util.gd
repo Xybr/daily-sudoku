@@ -243,15 +243,44 @@ static func temp_dir(dir_name: String) -> String:
 	return dir
 
 
-## Delete `path` and everything under it (no-op if missing).
-static func remove_tree(path: String) -> void:
+## Attempts remove_tree() makes (Windows: a just-written file can be held
+## briefly by antivirus or indexing), REMOVE_RETRY_MSEC apart.
+const REMOVE_ATTEMPTS: int = 10
+const REMOVE_RETRY_MSEC: int = 50
+
+
+## Delete `path` and everything under it (no-op if missing), retrying while
+## something is still there. Returns what is left (empty on success).
+static func remove_tree(path: String) -> PackedStringArray:
+	for _attempt in REMOVE_ATTEMPTS:
+		_remove_once(path)
+		if not DirAccess.dir_exists_absolute(path):
+			return PackedStringArray()
+		OS.delay_msec(REMOVE_RETRY_MSEC)
+	return leftovers(path)
+
+
+static func _remove_once(path: String) -> void:
 	if not DirAccess.dir_exists_absolute(path):
 		return
 	for f in DirAccess.get_files_at(path):
 		DirAccess.remove_absolute(path.path_join(f))
 	for d in DirAccess.get_directories_at(path):
-		remove_tree(path.path_join(d))
+		_remove_once(path.path_join(d))
 	DirAccess.remove_absolute(path)
+
+
+## Every file and directory still under `path` (for a failure message).
+static func leftovers(path: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(path):
+		return out
+	out.append(path)
+	for f in DirAccess.get_files_at(path):
+		out.append(path.path_join(f))
+	for d in DirAccess.get_directories_at(path):
+		out.append_array(leftovers(path.path_join(d)))
+	return out
 
 
 static func write_text(path: String, text: String) -> void:

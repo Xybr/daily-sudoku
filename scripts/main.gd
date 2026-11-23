@@ -29,8 +29,13 @@ extends Control
 ##   re-reads today's date whenever it is shown, before acting on a card, and
 ##   every DAY_CHECK_SECONDS while it is up.
 ##
+## - Settings (player name, dark mode) live in their own file and are loaded
+##   first, before any screen exists, so the screens start in the saved
+##   theme and a corrupt save can't reset them. The theme toggle (title
+##   button / T, game HUD button) switches the palette at once and saves.
+##
 ## Test seams (set before the node enters the tree): save_path,
-## leaderboard_path, today_fn, now_fn, generate_fn.
+## leaderboard_path, settings_path, today_fn, now_fn, generate_fn.
 
 const TitleScene: PackedScene = preload("res://scenes/title.tscn")
 const GameScene: PackedScene = preload("res://scenes/game.tscn")
@@ -41,9 +46,14 @@ const LeaderboardScene: PackedScene = preload("res://scenes/leaderboard.tscn")
 const MAX_EARLIER_SHOWN: int = 3
 ## How often the title re-reads today's date while it is shown.
 const DAY_CHECK_SECONDS: float = 1.0
+## Shown on the title when a save file exists but couldn't be read.
+const IO_WARNING: String = "Couldn't read your saved files — progress won't be saved this session."
+## Smallest window size (the layout is designed for 1280x720 and scaled).
+const MIN_WINDOW_SIZE: Vector2i = Vector2i(800, 450)
 
 var save_path: String = SaveStore.DEFAULT_PATH
 var leaderboard_path: String = Leaderboard.DEFAULT_PATH
+var settings_path: String = Settings.DEFAULT_PATH
 ## Returns today's local date as "YYYY-MM-DD".
 var today_fn: Callable = _system_today
 ## Returns the current unix time in whole seconds.
@@ -52,6 +62,7 @@ var now_fn: Callable = _system_now
 ## Puzzle. Runs on the generation thread; must touch no nodes.
 var generate_fn: Callable = _generate_daily
 
+var settings: Settings
 var store: SaveStore
 var leaderboard: Leaderboard
 var generation: GenerationJob = GenerationJob.new()
@@ -72,9 +83,25 @@ var _board_difficulty: int = Daily.Difficulty.EASY
 
 
 func _ready() -> void:
+	# Settings first: the screens' _ready already draws in the saved theme.
+	settings = Settings.new(settings_path)
+	settings.load_file()
+	UiTheme.set_palette(settings.palette())
+	var window: Window = get_window()
+	if window != null and window == get_tree().root:
+		window.min_size = MIN_WINDOW_SIZE
 	today = today_fn.call()
 	store = SaveStore.new(save_path)
 	store.load_file()
+	if store.legacy_player_name != "":
+		# Move the name out of an older save.json. The save keeps writing it
+		# until settings.json is known to hold a name, so it is never lost.
+		if settings.player_name == "":
+			settings.player_name = store.legacy_player_name
+			if settings.save_file():
+				store.legacy_player_name = ""
+		elif settings.load_status != JsonFile.Status.MISSING:
+			store.legacy_player_name = ""  # settings.json already has its own name
 	if store.prune(today) > 0:
 		store.save_file()
 	leaderboard = Leaderboard.new(leaderboard_path)
@@ -91,12 +118,16 @@ func _ready() -> void:
 	title_screen.card_pressed.connect(_on_card_pressed)
 	title_screen.leaderboard_pressed.connect(_on_title_leaderboard)
 	title_screen.cancel_requested.connect(cancel_generation)
+	title_screen.theme_toggle_requested.connect(toggle_dark_mode)
+	game_screen.theme_toggle_requested.connect(toggle_dark_mode)
 	game_screen.save_requested.connect(_on_save_requested)
 	game_screen.back_requested.connect(_on_game_back)
 	game_screen.continue_requested.connect(_on_game_continue)
 	results_screen.submitted.connect(_on_results_submitted)
 	results_screen.later_requested.connect(show_title)
 	leaderboard_screen.back_requested.connect(show_title)
+	if store.read_only or leaderboard.read_only or settings.read_only:
+		title_screen.set_warning(IO_WARNING)
 	show_title()
 
 
@@ -116,6 +147,20 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	generation.stop()
+
+
+# --- Settings --------------------------------------------------------------------
+
+## Switch the theme now (every screen re-themes) and save the choice.
+func set_dark_mode(on: bool) -> void:
+	settings.dark_mode = on
+	if not settings.save_file():
+		push_warning("Main: couldn't save the theme setting (%s)" % settings.path)
+	UiTheme.set_palette(settings.palette())
+
+
+func toggle_dark_mode() -> void:
+	set_dark_mode(not settings.dark_mode)
 
 
 # --- Screens -------------------------------------------------------------------
@@ -172,10 +217,13 @@ func _on_card_pressed(date: String, difficulty: int) -> void:
 		return
 	var entry: Leaderboard.Entry = leaderboard.find_daily(date, difficulty)
 	var game: GameState = store.get_game(date, difficulty)
+	if entry != null and (game == null or not game.is_complete()):
+		# Solved here before (the save is gone or older than the result):
+		# never played again.
+		_open_board(difficulty, date, entry)
+		return
 	if game == null:
-		if entry != null:
-			_open_board(difficulty, date, entry)  # solved here before; never again
-		elif date == today:
+		if date == today:
 			generation.start(generate_fn, date, difficulty)
 			title_screen.set_preparing(difficulty)
 		return
@@ -211,7 +259,7 @@ func _open_results(game: GameState) -> void:
 	_cur_date = game.puzzle.date
 	_cur_difficulty = game.puzzle.difficulty
 	_show(results_screen)
-	results_screen.show_result(game, store.player_name)
+	results_screen.show_result(game, settings.player_name)
 
 
 # --- Game screen -----------------------------------------------------------------
@@ -265,7 +313,8 @@ func _on_results_submitted(player_name: String) -> void:
 			leaderboard.entries.erase(entry)
 			results_screen.fail("Couldn't save the leaderboard. Try again.")
 			return
-		store.player_name = player_name
+		settings.player_name = player_name
+		settings.save_file()
 	store.set_submitted(d, k)
 	store.save_file()
 	_board_difficulty = k
@@ -308,6 +357,11 @@ func poll_generation() -> void:
 	if puzzle.date != date or puzzle.difficulty != difficulty:
 		push_error("Main: generated puzzle is for %s/%d, expected %s/%d" % [puzzle.date, puzzle.difficulty,
 			date, difficulty])
+		return
+	if date != today_fn.call():
+		# Midnight passed while it was being prepared (after the last check):
+		# only today's dailies start, so drop it and show the new day.
+		check_day()
 		return
 	var game := GameState.new(puzzle)
 	store.put_game(game)

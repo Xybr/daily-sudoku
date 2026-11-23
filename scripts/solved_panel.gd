@@ -2,8 +2,8 @@ class_name SolvedPanel
 extends PanelContainer
 ## "Solved!" card shown after the completion celebration: a ResultBreakdown
 ## (elapsed, mistakes x 30 s, hints x 60 s, total) and a Continue button.
-## Stage 4 replaces it with the results screen, which is why it is its own
-## node with a single continue_requested signal. Shown only in PLAY mode.
+## Its Continue leads to the results screen (via GameScreen.continue_requested).
+## Shown only in PLAY mode.
 
 signal continue_requested
 

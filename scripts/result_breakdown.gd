@@ -1,8 +1,8 @@
 class_name ResultBreakdown
 extends VBoxContainer
 ## A finished game's time breakdown: Time, Mistakes n x 30 s, Hints n x 60 s,
-## a rule, then Total (the score time). Used by the Solved panel now and
-## meant for Stage 4's results screen.
+## a rule, then Total (the score time). Used by the Solved panel and the
+## results screen.
 
 var time_name: Label
 var time_value: Label

@@ -47,7 +47,9 @@ extends Control
 ## on the window close request, and every CHECKPOINT_SECONDS of play. Each
 ## emission first charges the time so far, so the saved elapsed is current.
 ##
-## Layout (1280x720): BoardArea (612 px square at x 138) holds the board,
+## Layout (1280x720, inside the centred Frame so a wider or taller window
+## ("expand" stretch aspect) keeps it in the middle): Back top left, the
+## theme button bottom left, BoardArea (612 px square at x 138) holds the board,
 ## PauseOverlay (full rect) and the Solved panel (centred); right column (a
 ## VBoxContainer) at x 818, 324 px wide: the HUD box (title, time + penalty +
 ## Pause button / review line, mistakes and hints), the pad, and the Actions
@@ -55,8 +57,11 @@ extends Control
 
 ## Leave for the title (after the confirmation while timing; see "Back").
 signal back_requested
-## Continue on the Solved panel (PLAY only). Stage 4 opens the results screen.
+## Continue on the Solved panel (PLAY only). Main opens the results screen.
 signal continue_requested
+## The theme button or T (any mode, also while paused; not while the Back
+## confirmation is open). Main switches the palette and saves the setting.
+signal theme_toggle_requested
 ## Persist the bound game now (PLAY only). See "Saving" above.
 signal save_requested
 
@@ -108,12 +113,13 @@ var confirm: ConfirmPanel
 @onready var mistakes_label: Label = %MistakesLabel
 @onready var hints_label: Label = %HintsLabel
 @onready var back_button: Button = %BackButton
+@onready var theme_button: Button = %ThemeButton
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
 	for b: Button in [hint_button, erase_button, undo_button]:
@@ -136,6 +142,7 @@ func _ready() -> void:
 	pause_overlay.resume_requested.connect(_on_resume_pressed)
 	solved_panel.continue_requested.connect(_on_continue_pressed)
 	back_button.pressed.connect(request_back)
+	theme_button.pressed.connect(theme_toggle_requested.emit)
 	confirm = ConfirmPanel.new()
 	confirm.name = "BackConfirm"
 	add_child(confirm)
@@ -155,8 +162,10 @@ func _ready() -> void:
 func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	background.color = p.background
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
 		UiTheme.style_button(b)
+	# Names the theme it switches to.
+	theme_button.text = "Light" if p.is_dark else "Dark"
 	title_label.add_theme_color_override(&"font_color", p.text)
 	time_label.add_theme_color_override(&"font_color", p.text)
 	penalty_label.add_theme_color_override(&"font_color", p.text_penalty)
@@ -192,7 +201,7 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 		game.set_paused(true)
 	elif game != null and mode == Mode.REVIEW and game.paused:
 		game.set_paused(false)  # review never hides the board
-	board.bind(game)
+	board.bind(game, mode == Mode.PLAY)
 	pad.bind(game)
 	solved_panel.visible = false
 	if game == null:
@@ -399,6 +408,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func handle_key(key: InputEventKey) -> bool:
 	if confirm.is_open():
 		return confirm.handle_key(key)
+	if key.keycode == KEY_T and not (key.ctrl_pressed or key.meta_pressed or key.alt_pressed):
+		if not key.echo:
+			theme_toggle_requested.emit()
+		return true
 	if mode == Mode.REVIEW:
 		return _handle_review_key(key)
 	var code: Key = key.keycode

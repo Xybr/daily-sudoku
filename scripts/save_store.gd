@@ -1,16 +1,21 @@
 class_name SaveStore
 extends RefCounted
-## Saved progress and settings (user://save.json by default; the path is
-## injectable for tests). One record per daily (date + difficulty slot): the
-## GameState snapshot (which includes the generated Puzzle, so each daily is
-## generated only once), whether its result was submitted to the leaderboard,
-## and when it was finished. Settings: the last player name.
+## Saved progress (user://save.json by default; the path is injectable for
+## tests). One record per daily (date + difficulty slot): the GameState
+## snapshot (which includes the generated Puzzle, so each daily is generated
+## only once), whether its result was submitted to the leaderboard, and when
+## it was finished. Settings (player name, dark mode) live in their own file
+## (Settings).
 ##
 ## File format (VERSION 1):
-##   {"version": 1, "settings": {"player_name": "Ann"},
+##   {"version": 1,
 ##    "games": [{"date": "2026-11-23", "difficulty": "medium",
 ##               "game": {GameState.to_dict()}, "submitted": false,
 ##               "finished_at": 0}, ...]}
+## Older files also hold "settings": {"player_name": ...};
+## it is read into legacy_player_name and written back unchanged until Main
+## has moved it to Settings (and cleared it), so a failed settings write
+## never loses it.
 ## Records are keyed by the requested difficulty slot (the title card), not
 ## the puzzle's measured grade.
 ##
@@ -41,8 +46,13 @@ const KEEP_DAYS: int = 30
 var path: String = DEFAULT_PATH
 ## How the last load_file() went (JsonFile.Status).
 var load_status: JsonFile.Status = JsonFile.Status.MISSING
-## The name last used on the results screen ("" until the first submit).
-var player_name: String = ""
+## The file exists but couldn't be read (JsonFile UNREADABLE, e.g. locked):
+## save_file() refuses to write it for this session, so the only copy is
+## never replaced by an empty one.
+var read_only: bool = false
+## "settings.player_name" from an older file ("" if none). Settings owns the
+## player name; Main clears this once the name is safely in settings.json.
+var legacy_player_name: String = ""
 ## Records the last load_file() dropped as invalid (the file was backed up).
 var dropped_records: int = 0
 
@@ -57,15 +67,16 @@ func _init(p_path: String = DEFAULT_PATH) -> void:
 ## Replace the contents with the file's (or nothing, if it is missing or bad).
 func load_file() -> void:
 	_records.clear()
-	player_name = ""
+	legacy_player_name = ""
 	dropped_records = 0
 	var res: JsonFile.Result = JsonFile.read(path, VERSION, MIGRATIONS)
 	load_status = res.status
+	read_only = res.status == JsonFile.Status.UNREADABLE
 	if not res.ok():
 		return
 	var settings: Variant = res.data.get("settings")
 	if settings is Dictionary and typeof(settings.get("player_name")) == TYPE_STRING:
-		player_name = clean_name(settings["player_name"], "")
+		legacy_player_name = clean_name(settings["player_name"], "")
 	var games: Variant = res.data.get("games")
 	if not games is Array:
 		return
@@ -105,14 +116,15 @@ func _load_record(rec: Dictionary) -> bool:
 
 ## Write everything to `path` (atomically, see JsonFile). Returns success.
 func save_file() -> bool:
+	if read_only:
+		return false
 	var games: Array = []
 	for k: String in _sorted_keys():
 		games.append(_records[k])
-	return JsonFile.write(path, {
-		"version": VERSION,
-		"settings": {"player_name": player_name},
-		"games": games,
-	})
+	var data: Dictionary = {"version": VERSION, "games": games}
+	if legacy_player_name != "":
+		data["settings"] = {"player_name": legacy_player_name}  # not yet moved to Settings
+	return JsonFile.write(path, data)
 
 
 ## True if a game is stored for this daily.

@@ -36,6 +36,7 @@ const SUITES: PackedStringArray = [
 	"res://tests/test_save.gd",
 	"res://tests/test_leaderboard.gd",
 	"res://tests/test_screens.gd",
+	"res://tests/test_polish.gd",
 ]
 ## Hard cap on the suites' total run time.
 const WATCHDOG_SECONDS: float = 120.0
@@ -116,6 +117,11 @@ func _process(_delta: float) -> bool:
 
 
 func _run_all() -> void:
+	# The headless window's size is arbitrary (64x64, or Main's minimum size
+	# once a Main has run), so the project's "expand" aspect would give a
+	# canvas of any shape. Suites work on the 1280x720 design canvas ("keep");
+	# test_polish switches to "expand" itself to check that layout.
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	_remove_temp_files()
 	for path in _suites:
 		if _timed_out:

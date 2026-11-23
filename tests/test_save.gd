@@ -21,8 +21,8 @@ func run(t: TestRunner) -> void:
 	_test_clean_name(t)
 	_test_status(t)
 	_test_migration(t)
-	U.remove_tree(dir)
-	t.check("save: temp directory removed", not DirAccess.dir_exists_absolute(dir))
+	var left: PackedStringArray = U.remove_tree(dir)
+	t.check("save: temp directory removed", left.is_empty(), ", ".join(left))
 
 
 func _path(file_name: String) -> String:
@@ -44,7 +44,6 @@ func _test_round_trip(t: TestRunner) -> void:
 	var store := SaveStore.new(path)
 	var g: GameState = _in_progress("2026-11-23", Daily.Difficulty.MEDIUM)
 	store.put_game(g)
-	store.player_name = "Ann"
 	t.check("save: write succeeds", store.save_file() and FileAccess.file_exists(path))
 	var again := SaveStore.new(path)
 	again.load_file()
@@ -55,7 +54,8 @@ func _test_round_trip(t: TestRunner) -> void:
 	t.check("save: round trip keeps elapsed, mistakes and the puzzle", back != null
 		and is_equal_approx(back.elapsed, 42.25) and back.mistakes == 1
 		and back.puzzle.givens == g.puzzle.givens and back.puzzle.date == "2026-11-23")
-	t.check("save: round trip keeps the player name", again.player_name == "Ann")
+	t.check("save: the player name is no longer written (Settings owns it)",
+		not U.read_text(path).contains("settings") and again.legacy_player_name == "")
 	t.check("save: other dailies absent", not again.has_game("2026-11-23", Daily.Difficulty.EASY)
 		and again.get_game("2026-11-22", Daily.Difficulty.MEDIUM) == null)
 	t.check("save: get_game returns a fresh snapshot", again.get_game("2026-11-23", 1)
@@ -68,7 +68,7 @@ func _test_missing(t: TestRunner) -> void:
 	var store := SaveStore.new(_path("none.json"))
 	store.load_file()
 	t.check("save: missing file -> MISSING, empty", store.load_status == JsonFile.Status.MISSING
-		and store.dailies().is_empty() and store.player_name == "")
+		and store.dailies().is_empty() and store.legacy_player_name == "")
 	t.check("save: missing file makes no backup", not FileAccess.file_exists(_path("none.json.bad")))
 
 
@@ -124,17 +124,17 @@ func _test_atomic(t: TestRunner) -> void:
 	t.check("save: atomic write leaves no temp file", not FileAccess.file_exists(path + ".tmp"))
 	# A stale temp from an interrupted write is replaced by the next write.
 	U.write_text(path + ".tmp", "half writ")
-	store.player_name = "Bo"
+	store.put_game(_in_progress("2026-11-24", 2))
 	store.save_file()
 	t.check("save: a stale temp is replaced and removed", not FileAccess.file_exists(path + ".tmp")
-		and U.read_text(path).contains("\"Bo\""))
+		and U.read_text(path).contains("2026-11-24"))
 	# Interrupted between removing the old file and the rename: only the
 	# finished temp file is left, and it is recovered.
 	DirAccess.rename_absolute(path, path + ".tmp")
 	var again := SaveStore.new(path)
 	again.load_file()
 	t.check("save: a finished temp file alone is recovered", again.load_status == JsonFile.Status.RECOVERED
-		and again.player_name == "Bo" and again.has_game("2026-11-23", 0))
+		and again.has_game("2026-11-24", 2) and again.has_game("2026-11-23", 0))
 	t.check("save: the recovered temp is promoted to the real file", FileAccess.file_exists(path)
 		and not FileAccess.file_exists(path + ".tmp"))
 	# write() also promotes a finished temp before writing its own.
@@ -187,12 +187,13 @@ func _test_invalid_records(t: TestRunner) -> void:
 		and store.has_game("2026-11-23", 1))
 	t.check("save: a game filed under another date or slot is dropped", not store.has_game("2026-11-23", 0)
 		and not store.has_game("2026-11-21", 1))
-	t.check("save: settings name cleaned", store.player_name == "Zed")
+	t.check("save: a pre-Stage 5 settings name is read (cleaned) for the move to Settings",
+		store.legacy_player_name == "Zed")
 	var bad_games := SaveStore.new(path)
 	U.write_text(path, JSON.stringify({"version": 1, "games": "nope", "settings": 3}))
 	bad_games.load_file()
 	t.check("save: mistyped sections are ignored", bad_games.load_status == JsonFile.Status.OK
-		and bad_games.dailies().is_empty() and bad_games.player_name == "")
+		and bad_games.dailies().is_empty() and bad_games.legacy_player_name == "")
 
 
 func _test_submitted(t: TestRunner) -> void:

@@ -74,8 +74,8 @@ func run(t: TestRunner) -> void:
 	await _test_midnight_generation(t)
 	await _test_palette_swap(t)
 	await _test_leaderboard_screen(t)
-	U.remove_tree(U.TEMP_ROOT)
-	t.check("screens: temp files removed", not DirAccess.dir_exists_absolute(U.TEMP_ROOT))
+	var left: PackedStringArray = U.remove_tree(U.TEMP_ROOT)
+	t.check("screens: temp files removed", left.is_empty(), ", ".join(left))
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -87,6 +87,7 @@ static func _fast_generate(date: String, difficulty: int, _token: SudokuGenerato
 func _configure(main: Main, gen: Callable) -> void:
 	main.save_path = dir.path_join("save.json")
 	main.leaderboard_path = dir.path_join("leaderboard.json")
+	main.settings_path = dir.path_join("settings.json")
 	main.today_fn = func() -> String: return today[0]
 	main.now_fn = func() -> int: return now[0]
 	main.generate_fn = gen if gen.is_valid() else _fast_generate
@@ -157,6 +158,12 @@ func _reload_store(main: Main) -> SaveStore:
 	var store := SaveStore.new(main.save_path)
 	store.load_file()
 	return store
+
+
+func _reload_settings(main: Main) -> Settings:
+	var st := Settings.new(main.settings_path)
+	st.load_file()
+	return st
 
 
 func _focus_owner(t: TestRunner) -> Control:
@@ -276,7 +283,7 @@ func _test_full_flow(t: TestRunner) -> void:
 	var st: SaveStore = _reload_store(main)
 	t.check("flow: entry and submitted flag persisted", board.entries.size() == 1
 		and board.entries[0].score_s == resumed.score_seconds() and board.entries[0].finished_at == now[0]
-		and st.is_submitted("2026-11-23", 1) and st.player_name == "Ann42")
+		and st.is_submitted("2026-11-23", 1) and _reload_settings(main).player_name == "Ann42")
 	U.click_control(t, lb.back_button)
 	await _frames(t, 2)
 	t.check("flow: back on the title, card Solved with rank", main.current_screen() == title
@@ -295,7 +302,7 @@ func _test_full_flow(t: TestRunner) -> void:
 	main._cur_difficulty = 1
 	main._on_results_submitted("Again")
 	t.check("flow: no double submission", main.leaderboard.entries.size() == 1
-		and main.leaderboard.entries[0].name == "Ann42" and main.store.player_name == "Ann42")
+		and main.leaderboard.entries[0].name == "Ann42" and main.settings.player_name == "Ann42")
 	await _free(t, main)
 
 
@@ -304,7 +311,7 @@ func _test_submit_later(t: TestRunner) -> void:
 	dir = U.temp_dir("later")
 	today[0] = "2026-11-23"
 	var main: Main = await _spawn(t)
-	main.store.player_name = "Zoe"
+	main.settings.player_name = "Zoe"
 	var title: TitleScreen = main.title_screen
 	U.click_control(t, title.cards[0])
 	await _await_generation(t, main)

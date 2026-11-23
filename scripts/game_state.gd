@@ -76,11 +76,11 @@ signal hinted(cell: int)
 signal completed
 ## Persistent state changed (an entry, erase, undo or hint): the autosave hook.
 signal move_made
-## The game was paused or resumed (Stage 4 saves on pause).
+## The game was paused or resumed (the screen saves on pause).
 signal paused_changed(is_paused: bool)
 
-## 2: adds `elapsed_ms`. Version 1 saves are rejected, not migrated: saving only
-## arrives in Stage 4, so no version 1 save was ever written.
+## 2: adds `elapsed_ms`. Version 1 snapshots are rejected, not migrated: no
+## version 1 snapshot was ever saved (saving came with version 2).
 const SAVE_VERSION: int = 2
 ## Sanity bound on a saved elapsed time (one year), so a corrupt number can't
 ## overflow when read back.

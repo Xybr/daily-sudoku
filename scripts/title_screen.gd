@@ -10,12 +10,19 @@ extends Control
 ## disabled, and clicking that card again or pressing Esc cancels.
 ##
 ## Keys (while visible): 1 / 2 / 3 open Easy / Medium / Hard, L opens the
-## leaderboard, Esc cancels preparing. Buttons never take keyboard focus.
+## leaderboard, T toggles the theme, Esc cancels preparing. Arrows and Tab /
+## Shift+Tab move a drawn selection ring between the enabled items (cards,
+## earlier dailies, Leaderboard, theme button); Enter / Space activate it.
+## The ring is hidden whenever the screen is shown; the first arrow, Tab,
+## Enter or Space only reveals it (where it was, or on the first usable item). Buttons never
+## take Godot keyboard focus: the ring is drawn by this screen.
 
 signal card_pressed(date: String, difficulty: int)
 signal leaderboard_pressed
 ## Esc while a puzzle is being prepared.
 signal cancel_requested
+## The theme button or T.
+signal theme_toggle_requested
 
 const NO_PREPARING: int = -1
 
@@ -27,10 +34,19 @@ var card_details: Array[Label] = []
 ## The small "1" / "2" / "3" key label on each card.
 var card_keys: Array[Label] = []
 var leaderboard_button: Button
+## "Dark mode" / "Light mode" (names the theme it switches to).
+var theme_button: Button
+## The item under the keyboard selection ring (a card, an earlier daily, the
+## Leaderboard or the theme button).
+var focused: Button
+## The ring is drawn (after an arrow or Tab key since the screen was shown).
+var focus_visible: bool = false
 ## Buttons for the earlier dailies, in the order given to show_day().
 var earlier_buttons: Array[Button] = []
 var today: String = ""
 var date_label: Label
+## A problem reading the save files (Main's IO_WARNING); hidden when empty.
+var warning_label: Label
 ## The difficulty being prepared, or NO_PREPARING.
 var preparing: int = NO_PREPARING
 
@@ -41,6 +57,7 @@ var _title: Label
 var _earlier_row: HBoxContainer
 var _earlier_label: Label
 var _keys_label: Label
+var _ring: Control
 
 
 func _ready() -> void:
@@ -63,6 +80,9 @@ func _ready() -> void:
 	column.add_child(_title)
 	date_label = _label("", UiTheme.SUBTITLE_FONT_SIZE)
 	column.add_child(date_label)
+	warning_label = _label("", UiTheme.CARD_DETAIL_FONT_SIZE)
+	warning_label.visible = false
+	column.add_child(warning_label)
 	column.add_child(_spacer(14.0))
 
 	var row := HBoxContainer.new()
@@ -82,18 +102,33 @@ func _ready() -> void:
 	_earlier_label = _label("Unfinished:", UiTheme.CARD_DETAIL_FONT_SIZE)
 	_earlier_row.add_child(_earlier_label)
 
-	leaderboard_button = Button.new()
-	leaderboard_button.name = "LeaderboardButton"
-	leaderboard_button.text = "Leaderboard"
-	leaderboard_button.focus_mode = Control.FOCUS_NONE
-	leaderboard_button.custom_minimum_size = Vector2(240.0, UiTheme.ACTION_BUTTON_HEIGHT)
-	leaderboard_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	leaderboard_button.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
+	var bottom := HBoxContainer.new()
+	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_theme_constant_override(&"separation", 16)
+	column.add_child(bottom)
+	leaderboard_button = _bottom_button("LeaderboardButton", "Leaderboard", bottom)
 	leaderboard_button.pressed.connect(leaderboard_pressed.emit)
-	column.add_child(leaderboard_button)
+	theme_button = _bottom_button("ThemeButton", "Dark mode", bottom)
+	theme_button.pressed.connect(theme_toggle_requested.emit)
 
-	_keys_label = _label("Keys: 1 / 2 / 3 open a puzzle  ·  L leaderboard", UiTheme.CARD_DETAIL_FONT_SIZE)
+	_keys_label = _label("1 / 2 / 3 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard  ·  T theme",
+		UiTheme.CARD_DETAIL_FONT_SIZE)
 	column.add_child(_keys_label)
+
+	# Drawn above everything, never takes clicks.
+	_ring = Control.new()
+	_ring.name = "FocusRing"
+	_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ring.draw.connect(_draw_ring)
+	# Redraw whenever the layout moves (no per-frame work).
+	for c: Container in [column, row, _earlier_row, bottom]:
+		c.sort_children.connect(_ring.queue_redraw)
+	resized.connect(_ring.queue_redraw)
+	add_child(_ring)
+	focused = cards[0]
+	visibility_changed.connect(_on_visibility_changed)
 
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
@@ -106,6 +141,17 @@ func _label(text: String, font_size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override(&"font_size", font_size)
 	return l
+
+
+func _bottom_button(node_name: String, text: String, parent: Control) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(220.0, UiTheme.ACTION_BUTTON_HEIGHT)
+	b.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
+	parent.add_child(b)
+	return b
 
 
 func _spacer(height: float) -> Control:
@@ -150,9 +196,13 @@ func _apply_theme() -> void:
 	_background.color = p.background
 	_title.add_theme_color_override(&"font_color", p.text)
 	date_label.add_theme_color_override(&"font_color", p.text_muted)
+	warning_label.add_theme_color_override(&"font_color", p.text_penalty)
 	_earlier_label.add_theme_color_override(&"font_color", p.text_muted)
 	_keys_label.add_theme_color_override(&"font_color", p.text_muted)
 	UiTheme.style_button(leaderboard_button)
+	UiTheme.style_button(theme_button)
+	theme_button.text = "Light mode" if p.is_dark else "Dark mode"
+	_ring.queue_redraw()
 	for b in earlier_buttons:
 		UiTheme.style_button(b)
 	_refresh_cards()
@@ -182,6 +232,12 @@ func show_day(p_today: String, statuses: Array[DailyStatus], earlier: Array[Dail
 		earlier_buttons.append(b)
 	_earlier_label.visible = not earlier.is_empty()
 	_refresh_cards()
+
+
+## Show `text` under the date (empty hides it).
+func set_warning(text: String) -> void:
+	warning_label.text = text
+	warning_label.visible = text != ""
 
 
 ## Mark `difficulty`'s card as preparing (NO_PREPARING clears it).
@@ -230,6 +286,9 @@ func _refresh_cards() -> void:
 	for b in earlier_buttons:
 		b.disabled = preparing != NO_PREPARING
 	leaderboard_button.disabled = false
+	if not _is_navigable(focused):
+		focused = cards[preparing] if preparing != NO_PREPARING else cards[0]
+	_ring.queue_redraw()
 
 
 func _on_card_pressed(difficulty: int) -> void:
@@ -240,22 +299,154 @@ func _on_earlier_pressed(date: String, difficulty: int) -> void:
 	card_pressed.emit(date, difficulty)
 
 
+# --- Keyboard selection ------------------------------------------------------
+
+## Every item the ring can rest on, in Tab order.
+func nav_items() -> Array[Button]:
+	var out: Array[Button] = []
+	out.append_array(cards)
+	out.append_array(earlier_buttons)
+	out.append(leaderboard_button)
+	out.append(theme_button)
+	return out
+
+
+func _is_navigable(b: Button) -> bool:
+	return b != null and is_instance_valid(b) and not b.is_queued_for_deletion() and not b.disabled \
+			and nav_items().has(b)
+
+
+## Move the ring one step in Tab order (`step` +1 / -1), wrapping and
+## skipping disabled items.
+func focus_step(step: int) -> void:
+	var items: Array[Button] = nav_items()
+	var i: int = items.find(focused)
+	if i < 0:
+		i = -1 if step > 0 else items.size()
+	for _n in items.size():
+		i = posmod(i + step, items.size())
+		if _is_navigable(items[i]):
+			_set_focus(items[i])
+			return
+
+
+## Move the ring to the nearest enabled item in direction `dir` (screen
+## space), if any: same row for left / right, the next row for up / down.
+func focus_direction(dir: Vector2i) -> void:
+	if not _is_navigable(focused):
+		focus_step(1)
+		return
+	var from: Vector2 = focused.get_global_rect().get_center()
+	var best: Button = null
+	var best_score: float = INF
+	for b in nav_items():
+		if b == focused or not _is_navigable(b):
+			continue
+		var d: Vector2 = b.get_global_rect().get_center() - from
+		var along: float = d.x * dir.x + d.y * dir.y
+		if along <= 1.0:
+			continue
+		var across: float = absf(d.y) if dir.x != 0 else absf(d.x)
+		if dir.x != 0 and across > 40.0:
+			continue  # left / right stay in the row
+		var score: float = along + across * 2.0 if dir.x != 0 else along * 4.0 + across
+		if score < best_score:
+			best_score = score
+			best = b
+	if best != null:
+		_set_focus(best)
+	else:
+		_set_focus(focused)  # nothing there; just make the ring visible
+
+
+## Show the ring without moving it (on the first navigable item if the
+## selected one can't be used).
+func reveal_focus() -> void:
+	if _is_navigable(focused):
+		_set_focus(focused)
+	else:
+		focused = null
+		focus_step(1)
+
+
+func _set_focus(b: Button) -> void:
+	focused = b
+	focus_visible = true
+	_ring.queue_redraw()
+
+
+## Press the item under the ring (if it is shown and enabled; a disabled one
+## moves the ring to the next usable item instead).
+func activate_focused() -> void:
+	if not focus_visible:
+		return
+	if not _is_navigable(focused):
+		reveal_focus()
+		return
+	focused.pressed.emit()
+
+
+func _on_visibility_changed() -> void:
+	if visible:
+		focus_visible = false
+		_ring.queue_redraw()
+
+
+func _draw_ring() -> void:
+	if not focus_visible or not _is_navigable(focused):
+		return
+	var to_local: Transform2D = _ring.get_global_transform().affine_inverse()
+	var r: Rect2 = to_local * focused.get_global_rect()
+	r = r.grow(UiTheme.FOCUS_RING_GROW)
+	var sb: StyleBoxFlat = UiTheme.box(Color(0, 0, 0, 0), UiTheme.palette.selected_outline,
+		UiTheme.FOCUS_RING_WIDTH, UiTheme.CORNER_RADIUS + int(UiTheme.FOCUS_RING_GROW))
+	sb.draw_center = false
+	_ring.draw_style_box(sb, r)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo or not is_visible_in_tree():
+	if key == null or not key.pressed or not is_visible_in_tree():
 		return
 	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
 	var handled: bool = true
 	var digit: int = KeyInput.digit(key)
-	if digit >= 1 and digit <= cards.size():
-		if not cards[digit - 1].disabled:
-			_on_card_pressed(digit - 1)
-	elif key.keycode == KEY_L:
-		leaderboard_pressed.emit()
-	elif key.keycode == KEY_ESCAPE and preparing != NO_PREPARING:
-		cancel_requested.emit()
-	else:
-		handled = false
+	var nav: bool = key.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_TAB]
+	if nav and not focus_visible:
+		reveal_focus()  # the first navigation key only shows the ring
+		get_viewport().set_input_as_handled()
+		return
+	match key.keycode:
+		KEY_LEFT:
+			focus_direction(Vector2i.LEFT)
+		KEY_RIGHT:
+			focus_direction(Vector2i.RIGHT)
+		KEY_UP:
+			focus_direction(Vector2i.UP)
+		KEY_DOWN:
+			focus_direction(Vector2i.DOWN)
+		KEY_TAB:
+			focus_step(-1 if key.shift_pressed else 1)
+		_:
+			handled = false
+	if not handled and not key.echo:
+		handled = true
+		if digit >= 1 and digit <= cards.size():
+			if not cards[digit - 1].disabled:
+				_on_card_pressed(digit - 1)
+		elif key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER or key.keycode == KEY_SPACE:
+			if focus_visible:
+				activate_focused()
+			else:
+				reveal_focus()
+		elif key.keycode == KEY_L:
+			leaderboard_pressed.emit()
+		elif key.keycode == KEY_T:
+			theme_toggle_requested.emit()
+		elif key.keycode == KEY_ESCAPE and preparing != NO_PREPARING:
+			cancel_requested.emit()
+		else:
+			handled = false
 	if handled:
 		get_viewport().set_input_as_handled()

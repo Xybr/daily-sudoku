@@ -15,8 +15,8 @@ func run(t: TestRunner) -> void:
 	_test_from_game(t)
 	_test_persistence(t)
 	_test_bad_files(t)
-	U.remove_tree(dir)
-	t.check("board: temp directory removed", not DirAccess.dir_exists_absolute(dir))
+	var left: PackedStringArray = U.remove_tree(dir)
+	t.check("board: temp directory removed", left.is_empty(), ", ".join(left))
 
 
 func _entry(player: String, date: String, difficulty: int, score: int, mistakes: int = 0,

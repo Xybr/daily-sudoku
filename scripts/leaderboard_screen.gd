@@ -6,8 +6,12 @@ extends Control
 ## hints, plus the date in the all-time view). One entry can be highlighted
 ## (the result just saved). An empty selection says so.
 ##
-## Keys (while visible): Esc back, Left / Right previous / next day, 1 / 2 / 3
-## tabs, A toggles all-time. Buttons never take keyboard focus.
+## Keys (while visible; a hint line at the bottom lists them): Esc back;
+## Left / Right, [ / ] and Page Up / Page Down previous / next day (these
+## repeat when held); Tab / Shift+Tab and Down / Up next / previous difficulty
+## tab (wrapping); 1 / 2 / 3 pick a tab; A toggles all-time. The selected tab
+## and the all-time toggle show the active look, which is the keyboard
+## selection here. Buttons never take Godot keyboard focus.
 
 signal back_requested
 
@@ -33,6 +37,8 @@ var date_label: Label
 var empty_label: Label
 ## "Your result: #n" when the highlighted entry is below the top N.
 var footer_label: Label
+## The keys hint at the bottom.
+var keys_label: Label
 ## Row panels (TOP_N), and their cell labels.
 var rows: Array[PanelContainer] = []
 var row_cells: Array[Array] = []
@@ -53,14 +59,25 @@ func _ready() -> void:
 	add_child(_background)
 
 	back_button = _button("BackButton", "Back", UiTheme.NAV_BUTTON_SIZE, self)
-	back_button.position = Vector2(18.0, 24.0)
-	back_button.size = UiTheme.NAV_BUTTON_SIZE
+	# Top left of the centred 720-tall block (24 px from its top).
+	back_button.anchor_top = 0.5
+	back_button.anchor_bottom = 0.5
+	back_button.offset_left = 18.0
+	back_button.offset_right = 18.0 + UiTheme.NAV_BUTTON_SIZE.x
+	back_button.offset_top = -336.0
+	back_button.offset_bottom = -336.0 + UiTheme.NAV_BUTTON_SIZE.y
 	back_button.pressed.connect(back_requested.emit)
 
+	# A 1280x720 block centred vertically, so a taller window ("expand"
+	# aspect) doesn't leave the table stuck to the top; rows below it don't
+	# move when a tab has fewer results.
 	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.offset_top = 20.0
-	column.offset_bottom = -16.0
+	column.anchor_left = 0.0
+	column.anchor_right = 1.0
+	column.anchor_top = 0.5
+	column.anchor_bottom = 0.5
+	column.offset_top = -340.0
+	column.offset_bottom = 344.0
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 12)
 	add_child(column)
@@ -123,6 +140,12 @@ func _ready() -> void:
 	footer_label.custom_minimum_size.y = UiTheme.TABLE_ROW_HEIGHT
 	footer_label.add_theme_font_size_override(&"font_size", UiTheme.TABLE_FONT_SIZE)
 	table.add_child(footer_label)
+	keys_label = Label.new()
+	keys_label.text = "Tab or Up / Down: difficulty  ·  Left / Right, [ ] or PgUp / PgDn: day" \
+		+ "  ·  A: all-time  ·  Esc: back"
+	keys_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keys_label.add_theme_font_size_override(&"font_size", UiTheme.CARD_DETAIL_FONT_SIZE)
+	column.add_child(keys_label)
 
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
@@ -175,6 +198,7 @@ func _apply_theme() -> void:
 	date_label.add_theme_color_override(&"font_color", p.text)
 	empty_label.add_theme_color_override(&"font_color", p.text_muted)
 	footer_label.add_theme_color_override(&"font_color", p.text)
+	keys_label.add_theme_color_override(&"font_color", p.text_muted)
 	var sb: StyleBoxFlat = UiTheme.box(p.panel_bg, p.panel_border, 1, UiTheme.CORNER_RADIUS)
 	sb.set_content_margin_all(14.0)
 	_table.add_theme_stylebox_override(&"panel", sb)
@@ -202,6 +226,11 @@ func show_board(p_board: Leaderboard, p_today: String, p_difficulty: int, p_date
 func select_difficulty(d: int) -> void:
 	difficulty = d
 	refresh()
+
+
+## The next (`step` +1) or previous (-1) difficulty tab, wrapping.
+func step_difficulty(step: int) -> void:
+	select_difficulty(posmod(difficulty + step, tab_buttons.size()))
 
 
 ## Move the day by `days` (never past today). Leaves the all-time view.
@@ -282,18 +311,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var handled: bool = true
 	var digit: int = KeyInput.digit(key)
-	if key.keycode == KEY_LEFT:
+	var code: Key = key.keycode
+	if code == KEY_LEFT or code == KEY_BRACKETLEFT or code == KEY_PAGEUP:
 		step_day(-1)
-	elif key.keycode == KEY_RIGHT:
+	elif code == KEY_RIGHT or code == KEY_BRACKETRIGHT or code == KEY_PAGEDOWN:
 		if not next_button.disabled:
 			step_day(1)
 	elif key.echo:
 		handled = false
-	elif key.keycode == KEY_ESCAPE:
+	elif code == KEY_TAB:
+		step_difficulty(-1 if key.shift_pressed else 1)
+	elif code == KEY_DOWN:
+		step_difficulty(1)
+	elif code == KEY_UP:
+		step_difficulty(-1)
+	elif code == KEY_ESCAPE:
 		back_requested.emit()
 	elif digit >= 1 and digit <= tab_buttons.size():
 		select_difficulty(digit - 1)
-	elif key.keycode == KEY_A:
+	elif code == KEY_A:
 		toggle_all_time()
 	else:
 		handled = false

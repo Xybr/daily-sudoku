@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Views apply colours in an _apply_theme() that runs from _ready and again on
 ## UiTheme.notifier.palette_changed; call UiTheme.set_palette() to switch
-## (Stage 5's dark toggle). Main thread only.
+## (Main does, for the dark-mode setting). Main thread only.
 
 ## Holder for the palette_changed signal (static classes can't have signals).
 class Notifier extends RefCounted:
@@ -16,9 +16,14 @@ static var palette: Palette = Palette.light()
 static var notifier: Notifier = Notifier.new()
 
 
-## Make `p` the active palette and tell every view to re-apply it.
+## Make `p` the active palette and tell every view to re-apply it. The
+## renderer's default clear colour follows the background too, so anything a
+## screen doesn't cover matches the theme. (The game uses the "expand"
+## stretch aspect: under the Compatibility renderer the letterbox bars of
+## "keep" are always black, whatever the clear colour.)
 static func set_palette(p: Palette) -> void:
 	palette = p
+	RenderingServer.set_default_clear_color(p.background)
 	notifier.palette_changed.emit()
 
 
@@ -60,7 +65,19 @@ const CELEBRATION_SECONDS: float = 0.8
 ## Width of the wave front, as a fraction of the sweep (0-1).
 const CELEBRATION_WAVE_WIDTH: float = 0.35
 
-# Title, results, leaderboard, Back confirmation (Stage 4).
+# Cell animations (BoardView). Visual only, real time.
+## Digit pop on a fill or hint: 1 -> POP_SCALE -> 1.
+const POP_SECONDS: float = 0.18
+const POP_SCALE: float = 1.15
+## Digit shake on a mistake: horizontal, decaying.
+const SHAKE_SECONDS: float = 0.25
+const SHAKE_PIXELS: float = 4.0
+const SHAKE_WOBBLES: float = 3.0
+## Keyboard selection ring (title items, leaderboard tabs).
+const FOCUS_RING_WIDTH: int = 3
+const FOCUS_RING_GROW: float = 5.0
+
+# Title, results, leaderboard, Back confirmation.
 const SCREEN_TITLE_FONT_SIZE: int = 44
 const SUBTITLE_FONT_SIZE: int = 22
 const CARD_SIZE: Vector2 = Vector2(300.0, 230.0)

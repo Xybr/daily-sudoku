@@ -105,6 +105,10 @@ class Entry extends RefCounted:
 var path: String = DEFAULT_PATH
 ## How the last load_file() went (JsonFile.Status).
 var load_status: JsonFile.Status = JsonFile.Status.MISSING
+## The file exists but couldn't be read (JsonFile UNREADABLE, e.g. locked):
+## save_file() refuses to write it for this session, so the only copy is
+## never replaced by an empty one.
+var read_only: bool = false
 var entries: Array[Entry] = []
 ## Entries the last load_file() dropped (invalid or a second one per daily).
 var dropped_entries: int = 0
@@ -119,6 +123,7 @@ func load_file() -> void:
 	dropped_entries = 0
 	var res: JsonFile.Result = JsonFile.read(path, VERSION, MIGRATIONS)
 	load_status = res.status
+	read_only = res.status == JsonFile.Status.UNREADABLE
 	if not res.ok() or not res.data.get("entries") is Array:
 		return
 	var seen: Dictionary = {}
@@ -136,6 +141,8 @@ func load_file() -> void:
 
 
 func save_file() -> bool:
+	if read_only:
+		return false
 	var list: Array = []
 	for e in entries:
 		list.append(e.to_dict())
