@@ -1,0 +1,92 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/game_screen.gd" id="1_game"]
+[ext_resource type="Script" path="res://scripts/board_view.gd" id="2_board"]
+[ext_resource type="Script" path="res://scripts/number_pad.gd" id="3_pad"]
+
+[node name="Game" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+focus_mode = 0
+script = ExtResource("1_game")
+
+[node name="Background" type="ColorRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Board" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 138.0
+offset_top = 54.0
+offset_right = 750.0
+offset_bottom = 666.0
+focus_mode = 0
+script = ExtResource("2_board")
+
+[node name="Column" type="VBoxContainer" parent="."]
+layout_mode = 0
+offset_left = 818.0
+offset_top = 54.0
+offset_right = 1142.0
+offset_bottom = 666.0
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Hud" type="VBoxContainer" parent="Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="Column/Hud"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Medium"
+
+[node name="MistakesLabel" type="Label" parent="Column/Hud"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Mistakes: 0"
+
+[node name="StatusLabel" type="Label" parent="Column/Hud"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "Solved!"
+
+[node name="Pad" type="Control" parent="Column"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("3_pad")
+
+[node name="Actions" type="HBoxContainer" parent="Column"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="EraseButton" type="Button" parent="Column/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Erase"
+
+[node name="UndoButton" type="Button" parent="Column/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Undo"

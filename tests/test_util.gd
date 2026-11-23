@@ -1,7 +1,13 @@
 class_name TestUtil
 extends RefCounted
-## Shared helpers for the test suites (static, no state).
+## Shared helpers for the test suites (static, no state): grid checks, a
+## fixed test game, and real input events.
+## Rule: every press sent through Input.parse_input_event must be paired with
+## a release, or Input keeps the key or button held for the rest of the run.
 
+## A classic puzzle with its unique solution (51 empty cells).
+const FIXED_GIVENS: String = "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79"
+const FIXED_SOLUTION: String = "534678912672195348198342567859761423426853791713924856961537284287419635345286179"
 
 
 ## True if every given in `puzzle` matches `solution`.
@@ -90,3 +96,115 @@ static func trace(givens: PackedInt32Array, solution: PackedInt32Array) -> Trace
 	tr.matches_analyze = report.steps == tr.steps and report.stalls == tr.stalls \
 			and report.grid == values and report.solved == (values == solution)
 	return tr
+
+
+## A Puzzle built from FIXED_GIVENS / FIXED_SOLUTION (no generation).
+static func fixed_puzzle() -> Puzzle:
+	var p := Puzzle.new()
+	p.date = "2026-01-02"
+	p.seed_value = 12345
+	p.difficulty = Daily.Difficulty.MEDIUM
+	p.grade = Daily.Difficulty.MEDIUM
+	p.givens = SudokuGrid.from_string(FIXED_GIVENS)
+	p.solution = SudokuGrid.from_string(FIXED_SOLUTION)
+	p.clues = SudokuGrid.count_clues(p.givens)
+	p.attempts = 1
+	p.exact = true
+	return p
+
+
+## A fresh GameState on fixed_puzzle().
+static func fixed_game() -> GameState:
+	return GameState.new(fixed_puzzle())
+
+
+## First empty open cell (in index order) whose solution is `digit`, or -1.
+static func empty_cell_for(game: GameState, digit: int) -> int:
+	for i in SudokuGrid.SIZE:
+		if not game.is_locked(i) and game.entries[i] == 0 and game.puzzle.solution[i] == digit:
+			return i
+	return -1
+
+
+## A digit that is wrong for cell `i` (not its solution).
+static func wrong_digit(game: GameState, i: int) -> int:
+	return 1 if game.puzzle.solution[i] != 1 else 2
+
+
+# --- Input events --------------------------------------------------------------
+
+## A keyboard event with both keycode and physical keycode set.
+static func key(keycode: Key, pressed: bool = true, echo: bool = false, ctrl: bool = false) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.physical_keycode = keycode
+	event.pressed = pressed
+	event.echo = echo
+	event.ctrl_pressed = ctrl
+	return event
+
+
+## Feed one key event through Input (as a real keyboard would).
+static func send_key(keycode: Key, pressed: bool, echo: bool = false, ctrl: bool = false) -> void:
+	Input.parse_input_event(key(keycode, pressed, echo, ctrl))
+	Input.flush_buffered_events()
+
+
+## Feed a key whose logical `keycode` and `physical` keycode differ (a
+## non-QWERTY layout).
+static func send_key_codes(keycode: Key, physical: Key, pressed: bool, ctrl: bool = false) -> void:
+	var event: InputEventKey = key(keycode, pressed, false, ctrl)
+	event.physical_keycode = physical
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## Press and release a key with differing logical and physical codes.
+static func tap_key_codes(keycode: Key, physical: Key) -> void:
+	send_key_codes(keycode, physical, true)
+	send_key_codes(keycode, physical, false)
+
+
+## Press and release a key through Input.
+static func tap_key(keycode: Key) -> void:
+	send_key(keycode, true)
+	send_key(keycode, false)
+
+
+## Ctrl+`keycode`: Ctrl down, key down and up (with ctrl held), Ctrl up.
+static func tap_ctrl_key(keycode: Key) -> void:
+	send_key(KEY_CTRL, true, false, true)
+	send_key(keycode, true, false, true)
+	send_key(keycode, false, false, true)
+	send_key(KEY_CTRL, false)
+
+
+## Window position that the root's stretch transform maps to canvas position
+## `canvas_pos` (headless, the root window need not be 1280x720).
+static func window_pos(tree: SceneTree, canvas_pos: Vector2) -> Vector2:
+	return tree.root.get_final_transform() * canvas_pos
+
+
+## Move the mouse to canvas position `canvas_pos`, then press and release the
+## left button there, all through Input.
+static func click(tree: SceneTree, canvas_pos: Vector2) -> void:
+	var at: Vector2 = window_pos(tree, canvas_pos)
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	motion.global_position = at
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+	for pressed: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.position = at
+		event.global_position = at
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+## Click the centre of `control`.
+static func click_control(tree: SceneTree, control: Control) -> void:
+	click(tree, control.get_global_rect().get_center())

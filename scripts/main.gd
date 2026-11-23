@@ -1,13 +1,18 @@
 extends Control
-## Main scene. Stage 1 placeholder: shows the title only. Later stages turn
-## this into the screen switcher (Title, Game, Results, Leaderboard).
+## Main scene. Stage 2: generates today's Medium puzzle (on the main thread for
+## now; Stage 4 moves generation to a thread behind a "Preparing puzzle" state)
+## and shows the game screen. Later stages turn this into the screen switcher
+## (Title, Game, Results, Leaderboard).
+
+const GameScene: PackedScene = preload("res://scenes/game.tscn")
+
+var game_screen: GameScreen
+var game_state: GameState
 
 
 func _ready() -> void:
-	var label := Label.new()
-	label.text = "Daily Sudoku"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 48)
-	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(label)
+	var puzzle: Puzzle = SudokuGenerator.generate_daily(Daily.today_string(), Daily.Difficulty.MEDIUM)
+	game_state = GameState.new(puzzle)
+	game_screen = GameScene.instantiate()
+	add_child(game_screen)
+	game_screen.bind(game_state)
