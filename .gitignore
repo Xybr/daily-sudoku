@@ -9,3 +9,6 @@ export_credentials.cfg
 *.apk
 *.aab
 *.keystore
+
+# macOS
+.DS_Store
