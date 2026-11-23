@@ -72,20 +72,69 @@ static func add_days(date_str: String, days: int) -> String:
 	return Time.get_date_string_from_unix_time(unix + days * 86400)
 
 
-## "Monday 23 November 2026" for a valid "YYYY-MM-DD" (else the text as is).
+## How dates are shown: month first (United States) or day first.
+enum DateStyle { DAY_FIRST, MONTH_FIRST }
+
+## Regions that write the month first (the US and its territories, plus a few
+## others that follow US usage).
+const MONTH_FIRST_REGIONS: PackedStringArray = ["US", "AS", "GU", "MP", "PR", "UM", "VI", "PH", "FM", "MH", "PW"]
+
+## The style used by every date shown in the game. Chosen from the OS locale
+## at startup; tests may set it directly.
+static var date_style: DateStyle = style_for_locale(OS.get_locale())
+
+
+## MONTH_FIRST for a locale such as "en_US", "es-US" or "en_US.UTF-8", else
+## DAY_FIRST.
+static func style_for_locale(locale: String) -> DateStyle:
+	var bare: String = locale.get_slice(".", 0).get_slice("@", 0)
+	var parts: PackedStringArray = bare.replace("-", "_").split("_")
+	for i in range(1, parts.size()):
+		if MONTH_FIRST_REGIONS.has(parts[i].to_upper()):
+			return DateStyle.MONTH_FIRST
+	return DateStyle.DAY_FIRST
+
+
+## "Monday, November 23, 2026" (US) or "Monday 23 November 2026" for a valid
+## "YYYY-MM-DD" (else the text as is).
 static func long_date(date_str: String) -> String:
 	if not is_valid_date_string(date_str):
 		return date_str
-	var d: Dictionary = Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
-	return "%s %d %s %d" % [WEEKDAY_NAMES[d["weekday"]], d["day"], MONTH_NAMES[d["month"] - 1], d["year"]]
+	var d: Dictionary = _date_dict(date_str)
+	var weekday: String = WEEKDAY_NAMES[d["weekday"]]
+	var month: String = MONTH_NAMES[d["month"] - 1]
+	if date_style == DateStyle.MONTH_FIRST:
+		return "%s, %s %d, %d" % [weekday, month, d["day"], d["year"]]
+	return "%s %d %s %d" % [weekday, d["day"], month, d["year"]]
 
 
-## "Sun 22 Nov" for a valid "YYYY-MM-DD" (else the text as is).
+## "Nov 23, 2026" (US) or "23 Nov 2026" for a valid "YYYY-MM-DD" (else the
+## text as is).
+static func medium_date(date_str: String) -> String:
+	if not is_valid_date_string(date_str):
+		return date_str
+	var d: Dictionary = _date_dict(date_str)
+	var month: String = MONTH_NAMES[d["month"] - 1].left(3)
+	if date_style == DateStyle.MONTH_FIRST:
+		return "%s %d, %d" % [month, d["day"], d["year"]]
+	return "%d %s %d" % [d["day"], month, d["year"]]
+
+
+## "Sun, Nov 22" (US) or "Sun 22 Nov" for a valid "YYYY-MM-DD" (else the text
+## as is).
 static func short_date(date_str: String) -> String:
 	if not is_valid_date_string(date_str):
 		return date_str
-	var d: Dictionary = Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
-	return "%s %d %s" % [WEEKDAY_NAMES[d["weekday"]].left(3), d["day"], MONTH_NAMES[d["month"] - 1].left(3)]
+	var d: Dictionary = _date_dict(date_str)
+	var weekday: String = WEEKDAY_NAMES[d["weekday"]].left(3)
+	var month: String = MONTH_NAMES[d["month"] - 1].left(3)
+	if date_style == DateStyle.MONTH_FIRST:
+		return "%s, %s %d" % [weekday, month, d["day"]]
+	return "%s %d %s" % [weekday, d["day"], month]
+
+
+static func _date_dict(date_str: String) -> Dictionary:
+	return Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
 
 
 static func key(difficulty: int) -> String:

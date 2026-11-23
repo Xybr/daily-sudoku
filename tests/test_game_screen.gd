@@ -131,7 +131,7 @@ func _solved_game() -> GameState:
 func _test_hud(t: TestRunner) -> void:
 	var screen: GameScreen = await _spawn(t)
 	var s: GameState = screen.state
-	t.check("hud: title shows difficulty and date", screen.title_label.text == "Medium  ·  2026-01-02",
+	t.check("hud: title shows difficulty and date", screen.title_label.text == "Medium  ·  2 Jan 2026",
 		screen.title_label.text)
 	t.check("hud: fresh time, no penalty, counts at 0", screen.time_label.text == "00:00"
 		and screen.penalty_label.text == "" and screen.mistakes_label.text == "Mistakes: 0"

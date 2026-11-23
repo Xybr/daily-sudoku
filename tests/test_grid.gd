@@ -157,6 +157,32 @@ func _test_date_string(t: TestRunner) -> void:
 			and Daily.add_days("2026-11-23", 0) == "2026-11-23"
 			and Daily.add_days("2026-11-23", -365) == "2025-11-23")
 	t.check("daily: add_days of invalid date is empty", Daily.add_days("2026-02-30", 1) == "")
+	_test_date_styles(t)
+
+
+## Day-first and US month-first text, and the style chosen per locale.
+func _test_date_styles(t: TestRunner) -> void:
+	var saved: Daily.DateStyle = Daily.date_style
+	Daily.date_style = Daily.DateStyle.DAY_FIRST
+	t.check("dates: day first", Daily.long_date("2026-11-23") == "Monday 23 November 2026"
+			and Daily.medium_date("2026-11-23") == "23 Nov 2026" and Daily.short_date("2026-11-22") == "Sun 22 Nov",
+			"%s | %s | %s" % [Daily.long_date("2026-11-23"), Daily.medium_date("2026-11-23"), Daily.short_date("2026-11-22")])
+	Daily.date_style = Daily.DateStyle.MONTH_FIRST
+	t.check("dates: US month first", Daily.long_date("2026-11-23") == "Monday, November 23, 2026"
+			and Daily.medium_date("2026-11-23") == "Nov 23, 2026" and Daily.short_date("2026-11-22") == "Sun, Nov 22",
+			"%s | %s | %s" % [Daily.long_date("2026-11-23"), Daily.medium_date("2026-11-23"), Daily.short_date("2026-11-22")])
+	t.check("dates: invalid text passes through", Daily.long_date("x") == "x" and Daily.medium_date("") == ""
+			and Daily.short_date("2026-02-30") == "2026-02-30")
+	Daily.date_style = saved
+	var us: Daily.DateStyle = Daily.DateStyle.MONTH_FIRST
+	var eu: Daily.DateStyle = Daily.DateStyle.DAY_FIRST
+	var cases: Dictionary = {"en_US": us, "es-US": us, "en_US.UTF-8": us, "en_PH": us, "zh_Hans_US": us,
+			"en_GB": eu, "en_AU": eu, "de_DE": eu, "fr": eu, "en": eu, "": eu, "US": eu}
+	var wrong: Array[String] = []
+	for locale: String in cases:
+		if Daily.style_for_locale(locale) != cases[locale]:
+			wrong.append(locale)
+	t.check("dates: locale picks the style", wrong.is_empty(), ", ".join(wrong))
 
 
 func _test_fnv1a(t: TestRunner) -> void:

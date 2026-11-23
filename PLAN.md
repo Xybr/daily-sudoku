@@ -75,6 +75,7 @@
   - Stage 4: the Back confirmation must pause the game first, so the board is hidden and the clock stops behind the dialog. Keep subwindows embedded (the default), so a confirm dialog doesn't take the application's focus.
 
 ### Daily flow, saving, leaderboard
+- **Dates** follow the OS locale. US-style regions (`en_US`, `es_US`, US territories, the Philippines) show month first: "Monday, November 23, 2026", "Nov 23, 2026" in the game HUD, "Sun, Nov 22" in lists. Every other locale shows day first: "Monday 23 November 2026", "23 Nov 2026", "Sun 22 Nov". Puzzle seeds and saved files always use ISO `YYYY-MM-DD`. The test runner pins day first.
 - **Title screen**: today's date and three difficulty cards. Each card shows its state: *Not started*, *In progress — mm:ss*, or *Solved — mm:ss (rank #n)*. There is also a Leaderboard button.
 - **Progress is saved** (`user://save.json`) after every move and on pause or quit: board state, elapsed time, mistakes, hints and undo history. Re-opening today's puzzle resumes it. A puzzle's date is fixed when it is started, so playing past midnight still finishes the earlier day's puzzle.
 - A solved daily can't be replayed for a time. Its card opens a read-only view of the solved board.

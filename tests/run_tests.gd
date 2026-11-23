@@ -122,6 +122,9 @@ func _run_all() -> void:
 	# canvas of any shape. Suites work on the 1280x720 design canvas ("keep");
 	# test_polish switches to "expand" itself to check that layout.
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	# Dates follow the OS locale; suites expect day-first text regardless of
+	# the machine (test_grid checks both styles).
+	Daily.date_style = Daily.DateStyle.DAY_FIRST
 	_remove_temp_files()
 	for path in _suites:
 		if _timed_out:

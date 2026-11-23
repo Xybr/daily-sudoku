@@ -211,7 +211,7 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 		var sig: Signal = pair[0]
 		sig.connect(pair[1])
 	var p: Puzzle = game.puzzle
-	title_label.text = Daily.display_name(p.display_difficulty()) + ("" if p.date == "" else "  ·  " + p.date)
+	title_label.text = Daily.display_name(p.display_difficulty()) + ("" if p.date == "" else "  ·  " + Daily.medium_date(p.date))
 	_checkpoint = _checkpoint_index()
 	_refresh_hud()
 	if mode == Mode.PLAY and game.is_complete():
