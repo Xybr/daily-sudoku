@@ -78,16 +78,17 @@ func status_text() -> String:
 	return "Not started"
 
 
-## The line under status_text().
-func detail_text() -> String:
+## The line under status_text(). `touch`: say "Tap" rather than "Click".
+func detail_text(touch: bool = false) -> String:
+	var verb: String = "Tap" if touch else "Click"
 	match state:
 		State.IN_PROGRESS:
 			if penalty_s > 0:
 				return "%s played + %s penalties" % [TimeFormat.format_time(elapsed_s),
 					TimeFormat.format_time(penalty_s, true)]
-			return "Click to resume"
+			return verb + " to resume"
 		State.SOLVED:
 			if not submitted:
-				return "Result not saved · click to save"
+				return "Result not saved · %s to save" % verb.to_lower()
 			return "Rank #%d all-time" % rank if rank > 0 else "On the leaderboard"
-	return "Click to start"
+	return verb + " to start"

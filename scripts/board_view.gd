@@ -35,6 +35,10 @@ var celebration: float = NO_CELEBRATION:
 var digits_drawn: int = 0
 ## Cell animations run for this binding (PLAY); off for REVIEW.
 var animate: bool = false
+## The board's side in canvas units (UiTheme.BOARD_SIZE in landscape; the
+## portrait layout makes it smaller). Cells, hit-testing and the digit size
+## follow it. Set through set_side().
+var side: float = UiTheme.BOARD_SIZE
 
 ## cell -> [Anim, seconds since start] for the running cell animations.
 var _anims: Dictionary = {}
@@ -47,8 +51,7 @@ var _intent_cell: int = -1
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(UiTheme.BOARD_SIZE, UiTheme.BOARD_SIZE)
-	size = custom_minimum_size
+	set_side(side)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 	set_process(false)
@@ -59,6 +62,24 @@ func _ready() -> void:
 ## Colours are read from UiTheme.palette at draw time; just redraw.
 func _apply_theme() -> void:
 	queue_redraw()
+
+
+## Resize the board to a `p_side` square (the layout calls this).
+func set_side(p_side: float) -> void:
+	side = maxf(p_side, 9.0)
+	custom_minimum_size = Vector2(side, side)
+	size = custom_minimum_size
+	queue_redraw()
+
+
+## Side of one cell.
+func cell_size() -> float:
+	return side / 9.0
+
+
+## Digit font size: DIGIT_FONT_SIZE on the 612 board, scaled with the side.
+func digit_font_size() -> int:
+	return roundi(UiTheme.DIGIT_FONT_SIZE * side / UiTheme.BOARD_SIZE)
 
 
 ## Show `game` (redraws whenever it changes); null shows an empty board.
@@ -193,17 +214,16 @@ func digit_offset(cell: int) -> float:
 
 ## The cell under `local_pos` (this control's coordinates), or -1.
 func cell_at(local_pos: Vector2) -> int:
-	if local_pos.x < 0.0 or local_pos.y < 0.0 or local_pos.x >= UiTheme.BOARD_SIZE \
-			or local_pos.y >= UiTheme.BOARD_SIZE:
+	if local_pos.x < 0.0 or local_pos.y < 0.0 or local_pos.x >= side or local_pos.y >= side:
 		return -1
-	var c: int = clampi(int(local_pos.x / UiTheme.CELL_SIZE), 0, 8)
-	var r: int = clampi(int(local_pos.y / UiTheme.CELL_SIZE), 0, 8)
+	var c: int = clampi(int(local_pos.x / cell_size()), 0, 8)
+	var r: int = clampi(int(local_pos.y / cell_size()), 0, 8)
 	return SudokuGrid.index(r, c)
 
 
 ## Rect of cell `i` in local coordinates.
 func cell_rect(i: int) -> Rect2:
-	var s: float = UiTheme.CELL_SIZE
+	var s: float = cell_size()
 	return Rect2(SudokuGrid.col_of(i) * s, SudokuGrid.row_of(i) * s, s, s)
 
 
@@ -268,7 +288,7 @@ func digit_color(i: int) -> Color:
 
 func _draw() -> void:
 	var p: Palette = UiTheme.palette
-	var full := Rect2(Vector2.ZERO, Vector2(UiTheme.BOARD_SIZE, UiTheme.BOARD_SIZE))
+	var full := Rect2(Vector2.ZERO, Vector2(side, side))
 	draw_rect(full, p.board_bg)
 	digits_drawn = 0
 	var visible_state: bool = state != null and not state.paused
@@ -287,8 +307,8 @@ func _draw() -> void:
 
 
 func _draw_lines(pal: Palette) -> void:
-	var s: float = UiTheme.CELL_SIZE
-	var n: float = UiTheme.BOARD_SIZE
+	var s: float = cell_size()
+	var n: float = side
 	for k in range(1, 9):
 		if k % 3 == 0:
 			continue
@@ -306,7 +326,7 @@ func _draw_lines(pal: Palette) -> void:
 
 func _draw_digits() -> void:
 	var font: Font = get_theme_default_font()
-	var fs: int = UiTheme.DIGIT_FONT_SIZE
+	var fs: int = digit_font_size()
 	for i in SudokuGrid.SIZE:
 		var v: int = state.value_at(i)
 		if v == 0:

@@ -34,8 +34,19 @@ extends Control
 ##   theme and a corrupt save can't reset them. The theme toggle (title
 ##   button / T, game HUD button) switches the palette at once and saves.
 ##
+## - Phones (PLAN.md "Phones"): the window's shape picks the layout
+##   (ScreenLayout: landscape when width >= height, else portrait). Main
+##   switches the root's content_scale_size between the two design canvases
+##   (1280x720 / 540x960) and hands every screen the ScreenLayout (with the
+##   touch flag and the safe-area insets) whenever the window size changes.
+##   Only the layout moves: the game, its selection, highlight, pause and
+##   clock are untouched. The Android back button (go_back()) acts like the
+##   current screen's Back; on the title it quits.
+##
 ## Test seams (set before the node enters the tree): save_path,
-## leaderboard_path, settings_path, today_fn, now_fn, generate_fn.
+## leaderboard_path, settings_path, today_fn, now_fn, generate_fn, touch_fn, key_hints_fn,
+## settle_layout,
+## safe_area_fn, quit_fn.
 
 const TitleScene: PackedScene = preload("res://scenes/title.tscn")
 const GameScene: PackedScene = preload("res://scenes/game.tscn")
@@ -48,8 +59,10 @@ const MAX_EARLIER_SHOWN: int = 3
 const DAY_CHECK_SECONDS: float = 1.0
 ## Shown on the title when a save file exists but couldn't be read.
 const IO_WARNING: String = "Couldn't read your saved files — progress won't be saved this session."
-## Smallest window size (the layout is designed for 1280x720 and scaled).
-const MIN_WINDOW_SIZE: Vector2i = Vector2i(800, 450)
+## Smallest window size. Square, so a desktop window can be made narrower
+## than it is tall (the portrait layout); a 480 x 480 window still shows the
+## landscape layout, scaled down.
+const MIN_WINDOW_SIZE: Vector2i = Vector2i(480, 480)
 
 var save_path: String = SaveStore.DEFAULT_PATH
 var leaderboard_path: String = Leaderboard.DEFAULT_PATH
@@ -61,6 +74,21 @@ var now_fn: Callable = _system_now
 ## (date: String, difficulty: int, cancel: SudokuGenerator.CancelToken) ->
 ## Puzzle. Runs on the generation thread; must touch no nodes.
 var generate_fn: Callable = _generate_daily
+## Returns whether the device has a touchscreen (touch sizes in landscape,
+## "Tap" wording).
+var touch_fn: Callable = _system_touch
+## Returns whether to show the lines that only list keyboard keys (not on
+## phones and tablets; a touchscreen laptop keeps them).
+var key_hints_fn: Callable = _system_key_hints
+## Re-run update_layout() one frame after a resize and on resume, so the
+## safe area settles after a rotation (phones and tablets).
+var settle_layout: bool = OS.has_feature("mobile")
+## Returns the display safe area in window pixels (Rect2i() = all of it).
+var safe_area_fn: Callable = _system_safe_area
+## Quits the app (the back button on the title).
+var quit_fn: Callable = _system_quit
+## The layout every screen is using (see update_layout()).
+var layout: ScreenLayout
 
 var settings: Settings
 var store: SaveStore
@@ -78,6 +106,9 @@ var _screens: Array[Control] = []
 var _cur_date: String = ""
 var _cur_difficulty: int = -1
 var _day_check: float = 0.0
+## update_layout() is running (changing the content scale resizes the root
+## again).
+var _updating_layout: bool = false
 ## Tab the leaderboard opens on from the title.
 var _board_difficulty: int = Daily.Difficulty.EASY
 
@@ -88,7 +119,7 @@ func _ready() -> void:
 	settings.load_file()
 	UiTheme.set_palette(settings.palette())
 	var window: Window = get_window()
-	if window != null and window == get_tree().root:
+	if window != null and window == get_tree().root and not OS.has_feature("mobile"):
 		window.min_size = MIN_WINDOW_SIZE
 	today = today_fn.call()
 	store = SaveStore.new(save_path)
@@ -128,6 +159,8 @@ func _ready() -> void:
 	leaderboard_screen.back_requested.connect(show_title)
 	if store.read_only or leaderboard.read_only or settings.read_only:
 		title_screen.set_warning(IO_WARNING)
+	get_viewport().size_changed.connect(_on_size_changed)
+	update_layout()
 	show_title()
 
 
@@ -143,6 +176,10 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		generation.stop()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_on_size_changed()
 
 
 func _exit_tree() -> void:
@@ -161,6 +198,59 @@ func set_dark_mode(on: bool) -> void:
 
 func toggle_dark_mode() -> void:
 	set_dark_mode(not settings.dark_mode)
+
+
+# --- Layout (orientation, touch, safe area) --------------------------------------
+
+## Pick the layout for the window's current shape, switch the root's design
+## canvas to match, and give every screen the new layout (only when it
+## changed). Called on every window resize; never touches a game.
+func update_layout() -> void:
+	if _updating_layout or title_screen == null:
+		return
+	_updating_layout = true
+	var window: Window = get_window()
+	var window_size: Vector2i = window.size
+	var mode: ScreenLayout.Mode = ScreenLayout.orientation_for(window_size)
+	var design: Vector2i = ScreenLayout.design_size(mode)
+	if window == get_tree().root and window.content_scale_size != design:
+		window.content_scale_size = design
+	var canvas: Vector2 = get_viewport().get_visible_rect().size
+	var insets: Vector4 = ScreenLayout.insets_for(window_size, canvas, safe_area_fn.call())
+	var next := ScreenLayout.new(mode, touch_fn.call(), insets, key_hints_fn.call())
+	if layout == null or not next.equals(layout):
+		layout = next
+		title_screen.apply_layout(layout)
+		game_screen.apply_layout(layout)
+		results_screen.apply_layout(layout)
+		leaderboard_screen.apply_layout(layout)
+	_updating_layout = false
+
+
+func _on_size_changed() -> void:
+	if title_screen == null:
+		return
+	update_layout()
+	if settle_layout and not get_tree().process_frame.is_connected(update_layout):
+		get_tree().process_frame.connect(update_layout, CONNECT_ONE_SHOT)
+
+
+## The Android back button: the current screen's go_back() (the same one Esc
+## uses). Game: Stay on the dialog, Continue on a solved game, else the Back
+## flow; results: Later; leaderboard: the title; title: cancel a puzzle being
+## prepared, else quit.
+func go_back() -> void:
+	var screen: Control = current_screen()
+	if screen == title_screen:
+		if not title_screen.go_back():
+			generation.stop()
+			quit_fn.call()
+	elif screen == game_screen:
+		game_screen.go_back()
+	elif screen == results_screen:
+		results_screen.go_back()
+	elif screen == leaderboard_screen:
+		leaderboard_screen.go_back()
 
 
 # --- Screens -------------------------------------------------------------------
@@ -373,6 +463,28 @@ func poll_generation() -> void:
 
 
 # --- Defaults for the seams ------------------------------------------------------
+
+func _system_touch() -> bool:
+	return DisplayServer.is_touchscreen_available()
+
+
+func _system_key_hints() -> bool:
+	return not OS.has_feature("mobile")
+
+
+## The display's safe area in this window's pixels, on phones and tablets
+## only. A desktop's "safe area" is its usable area (without the taskbar),
+## which says nothing about the window, so desktop gets none.
+func _system_safe_area() -> Rect2i:
+	if not OS.has_feature("mobile"):
+		return Rect2i()
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	return Rect2i(safe.position - get_window().position, safe.size)
+
+
+func _system_quit() -> void:
+	get_tree().quit()
+
 
 func _system_today() -> String:
 	return Daily.today_string()

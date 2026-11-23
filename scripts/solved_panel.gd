@@ -48,6 +48,12 @@ func _apply_theme() -> void:
 	UiTheme.style_button(continue_button)
 
 
+## Continue at least the tap target (the panel fits the portrait board).
+func apply_layout(layout: ScreenLayout) -> void:
+	continue_button.custom_minimum_size.y = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
+	continue_button.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
+
+
 ## Fill the breakdown from a finished `game`.
 func show_result(game: GameState) -> void:
 	breakdown.show_result(game)

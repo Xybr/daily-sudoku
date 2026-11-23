@@ -11,7 +11,8 @@ extends Control
 ## selection, Enter / Space choose it, Esc always cancels.
 ##
 ## Children are placed by _layout() rather than containers so the buttons are
-## where they are drawn in the very frame the panel opens.
+## where they are drawn in the very frame the panel opens. The card is centred
+## in the safe area and narrows to fit a portrait screen (apply_layout()).
 
 ## The safe choice (Stay) or Esc.
 signal cancelled
@@ -22,11 +23,14 @@ const CARD_WIDTH: float = 480.0
 const PADDING: float = 28.0
 const GAP: float = 14.0
 const BUTTON_HEIGHT: float = 52.0
+## Least space kept between the card and the safe area's sides.
+const SIDE_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
 
 var cancel_button: Button
 var confirm_button: Button
 ## 0 = cancel button, 1 = confirm button.
 var selected: int = 0
+var layout: ScreenLayout = ScreenLayout.new()
 var _card: Panel
 var _title: Label
 var _message: Label
@@ -92,6 +96,25 @@ func is_open() -> bool:
 	return visible
 
 
+## The card's rect in global (canvas) coordinates.
+func card_rect() -> Rect2:
+	return _card.get_global_rect()
+
+
+## Pick the safe choice (Stay), as Esc does. No-op while closed.
+func cancel() -> void:
+	_choose(0)
+
+
+## Safe area, tap-target height and text sizes from `p_layout`.
+func apply_layout(p_layout: ScreenLayout) -> void:
+	layout = p_layout
+	for b: Button in [cancel_button, confirm_button]:
+		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
+	_message.add_theme_font_size_override(&"font_size", layout.font(UiTheme.DIALOG_TEXT_FONT_SIZE))
+	_layout()
+
+
 ## Apply a key while open. Always returns true: an open dialog swallows every
 ## key, so nothing behind it can act.
 func handle_key(key: InputEventKey) -> bool:
@@ -134,14 +157,17 @@ func _choose(index: int) -> void:
 
 
 func _layout() -> void:
-	var inner: float = CARD_WIDTH - PADDING * 2.0
+	var area: Rect2 = layout.content_rect(Rect2(Vector2.ZERO, size))
+	var card_w: float = minf(CARD_WIDTH, area.size.x - SIDE_MARGIN * 2.0)
+	var button_h: float = layout.target(BUTTON_HEIGHT)
+	var inner: float = card_w - PADDING * 2.0
 	var title_h: float = _title.get_minimum_size().y
 	_message.size = Vector2(inner, 0.0)
 	_message.custom_minimum_size.x = inner
 	var message_h: float = _message.get_minimum_size().y
-	var card_h: float = PADDING * 2.0 + title_h + GAP + message_h + GAP * 2.0 + BUTTON_HEIGHT
-	_card.size = Vector2(CARD_WIDTH, card_h)
-	_card.position = ((size - _card.size) * 0.5).round()
+	var card_h: float = PADDING * 2.0 + title_h + GAP + message_h + GAP * 2.0 + button_h
+	_card.size = Vector2(card_w, card_h)
+	_card.position = (area.position + (area.size - _card.size) * 0.5).round()
 	var y: float = PADDING
 	_title.position = Vector2(PADDING, y)
 	_title.size = Vector2(inner, title_h)
@@ -151,9 +177,9 @@ func _layout() -> void:
 	y += message_h + GAP * 2.0
 	var bw: float = (inner - GAP) * 0.5
 	cancel_button.position = Vector2(PADDING, y)
-	cancel_button.size = Vector2(bw, BUTTON_HEIGHT)
+	cancel_button.size = Vector2(bw, button_h)
 	confirm_button.position = Vector2(PADDING + bw + GAP, y)
-	confirm_button.size = Vector2(bw, BUTTON_HEIGHT)
+	confirm_button.size = Vector2(bw, button_h)
 
 
 func _draw() -> void:

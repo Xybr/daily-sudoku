@@ -15,13 +15,13 @@ var _count_labels: Array[Label] = []
 var _digit_labels: Array[Label] = []
 ## Look applied per button (true = active / pressed look).
 var _active: Array[bool] = []
+## Layout (see configure()).
+var button_size: Vector2 = Vector2(UiTheme.PAD_BUTTON_SIZE, UiTheme.PAD_BUTTON_SIZE)
+var gap: float = UiTheme.PAD_GAP
+var count_font: int = UiTheme.PAD_COUNT_FONT_SIZE
 
 
 func _ready() -> void:
-	var button_size := UiTheme.PAD_BUTTON_SIZE
-	var step: float = button_size + UiTheme.PAD_GAP
-	var side: float = button_size * 3.0 + UiTheme.PAD_GAP * 2.0
-	custom_minimum_size = Vector2(side, side)
 	# Swallow clicks in the gaps between buttons, so a near miss doesn't reach
 	# the screen background (which would deselect the cell).
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -29,28 +29,20 @@ func _ready() -> void:
 		var b := Button.new()
 		b.name = "Digit%d" % d
 		b.focus_mode = Control.FOCUS_NONE
-		b.position = Vector2(((d - 1) % 3) * step, int((d - 1) / 3.0) * step)
-		b.size = Vector2(button_size, button_size)
 		b.pressed.connect(_on_button_pressed.bind(d))
 		add_child(b)
 
-		# Digit in the top band, count in the rest; both derived from the size.
+		# Digit in the top band, count in the rest (placed by _place()).
 		var digit := Label.new()
 		digit.text = str(d)
 		digit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		digit.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		digit.add_theme_font_size_override(&"font_size", UiTheme.PAD_DIGIT_FONT_SIZE)
-		digit.position = Vector2.ZERO
-		digit.size = Vector2(button_size, UiTheme.PAD_DIGIT_BAND)
 		digit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(digit)
 
 		var count := Label.new()
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		count.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		count.add_theme_font_size_override(&"font_size", UiTheme.PAD_COUNT_FONT_SIZE)
-		count.position = Vector2(0, UiTheme.PAD_DIGIT_BAND)
-		count.size = Vector2(button_size, button_size - UiTheme.PAD_DIGIT_BAND)
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(count)
 
@@ -58,8 +50,42 @@ func _ready() -> void:
 		_digit_labels.append(digit)
 		_count_labels.append(count)
 		_active.append(false)
+	_place()
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
+
+
+## Button size, gap and count text size (the layout calls this; the
+## defaults are the landscape design: 100 px squares, 12 apart, count 16).
+## The digit band and the digit size scale with the button height.
+func configure(p_button_size: Vector2, p_gap: float, p_count_font: int) -> void:
+	button_size = p_button_size
+	gap = p_gap
+	count_font = p_count_font
+	if not buttons.is_empty():
+		_place()
+
+
+func _place() -> void:
+	var step := button_size + Vector2(gap, gap)
+	var side := Vector2(button_size.x * 3.0 + gap * 2.0, button_size.y * 3.0 + gap * 2.0)
+	custom_minimum_size = side
+	size = side
+	var k: float = button_size.y / UiTheme.PAD_BUTTON_SIZE
+	var band: float = roundf(UiTheme.PAD_DIGIT_BAND * k)
+	var digit_font: int = roundi(UiTheme.PAD_DIGIT_FONT_SIZE * minf(k, 1.0))
+	for i in buttons.size():
+		var b: Button = buttons[i]
+		b.position = Vector2((i % 3) * step.x, floorf(i / 3.0) * step.y)
+		b.size = button_size
+		var digit: Label = _digit_labels[i]
+		digit.add_theme_font_size_override(&"font_size", digit_font)
+		digit.position = Vector2.ZERO
+		digit.size = Vector2(button_size.x, band)
+		var count: Label = _count_labels[i]
+		count.add_theme_font_size_override(&"font_size", count_font)
+		count.position = Vector2(0, band)
+		count.size = Vector2(button_size.x, button_size.y - band)
 
 
 ## Show `game` (refreshes whenever it changes); null shows a blank pad.

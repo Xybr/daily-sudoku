@@ -39,7 +39,9 @@ extends Control
 ## board), then opens an in-scene ConfirmPanel ("Leave puzzle?", Stay
 ## selected by default). Stay resumes, unless the game was already paused
 ## before Back; Leave saves and emits back_requested. While the panel is
-## open it takes every key. A solved game (PLAY) or REVIEW goes back at once.
+## open it takes every key. A REVIEW goes back at once. On a solved game
+## (PLAY) the Back button goes back at once, while Esc and the Android back
+## button act as Continue (see go_back()).
 ##
 ## Saving: save_requested is the single save hook (PLAY only). It fires after
 ## every move (move_made; the completing move's move_made comes after
@@ -47,13 +49,21 @@ extends Control
 ## on the window close request, and every CHECKPOINT_SECONDS of play. Each
 ## emission first charges the time so far, so the saved elapsed is current.
 ##
-## Layout (1280x720, inside the centred Frame so a wider or taller window
-## ("expand" stretch aspect) keeps it in the middle): Back top left, the
-## theme button bottom left, BoardArea (612 px square at x 138) holds the board,
-## PauseOverlay (full rect) and the Solved panel (centred); right column (a
-## VBoxContainer) at x 818, 324 px wide: the HUD box (title, time + penalty +
-## Pause button / review line, mistakes and hints), the pad, and the Actions
-## row (Hint, Erase, Undo, one pad column each).
+## Layout: apply_layout() takes the ScreenLayout (orientation, touch, safe
+## area) and GameLayout places the parts inside the Frame, again whenever the
+## screen is resized. Landscape is the 1280x720 design centred in the safe
+## area: Back top left, the theme button bottom left, BoardArea (612 px square
+## at x 138) holding the board, PauseOverlay (full rect) and the Solved panel
+## (centred); a right column at x 818, 324 px wide: the title, the HUD box
+## (time + penalty + Pause button / review line, mistakes and hints), the
+## pad, and the Actions row (Hint, Erase, Undo, one pad column each). Portrait:
+## a top bar (Back, title, theme), the HUD, the board at full width, and the
+## pad with Hint / Erase / Undo as a column beside it. Relayouts never touch
+## the game, its selection or its clock.
+##
+## Phones: go_back() is the Android back button (Main routes it): the Back
+## flow, or Stay while the Back dialog is open. Going to the background
+## (NOTIFICATION_APPLICATION_PAUSED) or losing focus pauses and saves at once.
 
 ## Leave for the title (after the confirmation while timing; see "Back").
 signal back_requested
@@ -92,15 +102,24 @@ var _celebration: Tween
 var _pending_bind: Array = []
 ## Back paused the game to show the confirmation (so Stay resumes it).
 var _paused_for_confirm: bool = false
+## Nothing (move, time, pause) changed since the last save_requested.
+var _saved_clean: bool = false
 ## The Back confirmation (created in _ready, drawn above everything).
 var confirm: ConfirmPanel
+## Orientation, touch and safe area (see apply_layout()).
+var layout: ScreenLayout = ScreenLayout.new()
+## Where the parts were placed by the last relayout.
+var placed: GameLayout
 
 @onready var background: ColorRect = %Background
 @onready var board: BoardView = %Board
 @onready var pause_overlay: PauseOverlay = %PauseOverlay
 @onready var solved_panel: SolvedPanel = %SolvedPanel
 @onready var pad: NumberPad = %Pad
-@onready var actions: HBoxContainer = %Actions
+@onready var frame: Control = %Frame
+@onready var board_area: Control = %BoardArea
+@onready var hud: VBoxContainer = %Hud
+@onready var actions: BoxContainer = %Actions
 @onready var hint_button: Button = %HintButton
 @onready var erase_button: Button = %EraseButton
 @onready var undo_button: Button = %UndoButton
@@ -121,16 +140,6 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
-	for b: Button in [hint_button, erase_button, undo_button]:
-		b.custom_minimum_size.y = UiTheme.ACTION_BUTTON_HEIGHT
-	pause_button.custom_minimum_size = UiTheme.HUD_BUTTON_SIZE
-	title_label.add_theme_font_size_override(&"font_size", UiTheme.TITLE_FONT_SIZE)
-	time_label.add_theme_font_size_override(&"font_size", UiTheme.TIME_FONT_SIZE)
-	penalty_label.add_theme_font_size_override(&"font_size", UiTheme.PENALTY_FONT_SIZE)
-	review_label.add_theme_font_size_override(&"font_size", UiTheme.REVIEW_FONT_SIZE)
-	mistakes_label.add_theme_font_size_override(&"font_size", UiTheme.HUD_FONT_SIZE)
-	hints_label.add_theme_font_size_override(&"font_size", UiTheme.HUD_FONT_SIZE)
 	pause_overlay.visible = false
 	solved_panel.visible = false
 	board.cell_clicked.connect(_on_cell_clicked)
@@ -150,6 +159,8 @@ func _ready() -> void:
 	confirm.confirmed.connect(_on_confirm_leave)
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
+	resized.connect(_relayout)
+	_relayout()
 	if _pending_bind.is_empty():
 		_refresh_hud_empty()
 	else:
@@ -174,6 +185,66 @@ func _apply_theme() -> void:
 	hints_label.add_theme_color_override(&"font_color", p.text_muted)
 
 
+## Use `p_layout` (orientation, touch sizes, safe area) from now on and
+## place everything for it. Nothing about the game changes.
+func apply_layout(p_layout: ScreenLayout) -> void:
+	layout = p_layout
+	_relayout()
+
+
+## Sizes for the layout, then the parts where GameLayout puts them.
+func _relayout() -> void:
+	if not is_node_ready():
+		return
+	var portrait: bool = layout.is_portrait()
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
+		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
+	for b: Button in [hint_button, erase_button, undo_button]:
+		b.custom_minimum_size.y = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
+	# Pause / Resume gets a little wider on phones (both words fit with room).
+	var pause_w: float = UiTheme.TOUCH_PAUSE_WIDTH if portrait or layout.touch else UiTheme.HUD_BUTTON_SIZE.x
+	pause_button.custom_minimum_size = layout.target_size(Vector2(pause_w, UiTheme.HUD_BUTTON_SIZE.y))
+	title_label.add_theme_font_size_override(&"font_size",
+		layout.font(UiTheme.PORTRAIT_TITLE_FONT_SIZE if portrait else UiTheme.TITLE_FONT_SIZE))
+	time_label.add_theme_font_size_override(&"font_size",
+		layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE if portrait else UiTheme.TIME_FONT_SIZE))
+	penalty_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.PENALTY_FONT_SIZE))
+	review_label.add_theme_font_size_override(&"font_size",
+		layout.font(UiTheme.PORTRAIT_REVIEW_FONT_SIZE if portrait else UiTheme.REVIEW_FONT_SIZE))
+	for l: Label in [mistakes_label, hints_label]:
+		l.add_theme_font_size_override(&"font_size", layout.font(UiTheme.HUD_FONT_SIZE))
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if portrait else HORIZONTAL_ALIGNMENT_LEFT
+	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER if portrait else VERTICAL_ALIGNMENT_TOP
+	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if portrait \
+			else TextServer.OVERRUN_NO_TRIMMING
+
+	var g: GameLayout = GameLayout.compute(Rect2(Vector2.ZERO, size), layout,
+		title_label.get_combined_minimum_size().y, hud.get_combined_minimum_size(),
+		actions.visible)
+	placed = g
+	_place(frame, g.frame)
+	frame.scale = Vector2.ONE * g.frame_scale
+	_place(back_button, g.back)
+	_place(theme_button, g.theme)
+	_place(title_label, g.title)
+	_place(hud, g.hud)
+	_place(board_area, g.board)
+	board.set_side(g.board.size.x)
+	pad.configure(g.pad_button, g.pad_gap, layout.font(UiTheme.PAD_COUNT_FONT_SIZE))
+	pad.position = g.pad.position
+	actions.vertical = g.actions_vertical
+	actions.add_theme_constant_override(&"separation", int(g.actions_gap))
+	_place(actions, g.actions)
+	pause_overlay.apply_layout(layout)
+	solved_panel.apply_layout(layout)
+	confirm.apply_layout(layout)
+
+
+static func _place(c: Control, r: Rect2) -> void:
+	c.position = r.position
+	c.size = r.size
+
+
 ## Show `game` (null clears the screen) in `p_mode`. With `start_paused`
 ## (PLAY only) the game is paused before anything is drawn or connected, so
 ## the board never flashes and no save is requested. May be called again with
@@ -194,6 +265,7 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 				sig.disconnect(pair[1])
 	_end_celebration()
 	state = game
+	_saved_clean = false
 	mode = p_mode if game != null else Mode.PLAY
 	clock = TimerClock.new()
 	clock.time_source = time_source
@@ -214,6 +286,7 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 	title_label.text = Daily.display_name(p.display_difficulty()) + ("" if p.date == "" else "  ·  " + Daily.medium_date(p.date))
 	_checkpoint = _checkpoint_index()
 	_refresh_hud()
+	_relayout()  # the HUD's height depends on the mode
 	if mode == Mode.PLAY and game.is_complete():
 		_show_solved_panel()
 
@@ -221,12 +294,17 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 ## [signal, handler] pairs this screen keeps on the bound game.
 func _connections() -> Array[Array]:
 	return [
-		[state.changed, _refresh_hud],
+		[state.changed, _on_changed],
 		[state.completed, _on_completed],
 		[state.move_made, _request_save],
 		[state.paused_changed, _on_paused_changed],
 		[state.timing_will_change, _close_interval],
 	]
+
+
+func _on_changed() -> void:
+	_saved_clean = false
+	_refresh_hud()
 
 
 func _process(_delta: float) -> void:
@@ -256,7 +334,10 @@ func tick() -> void:
 ## during it, and start the next one with the current state.
 func _close_interval() -> void:
 	if state != null:
+		var before: float = state.elapsed
 		state.add_elapsed(clock.sample(_should_run()))
+		if state.elapsed != before:
+			_saved_clean = false
 
 
 func _should_run() -> bool:
@@ -275,6 +356,7 @@ func _request_save() -> void:
 	_close_interval()
 	_checkpoint = _checkpoint_index()
 	save_requested.emit()
+	_saved_clean = true
 
 
 func _real_window_active() -> bool:
@@ -284,15 +366,28 @@ func _real_window_active() -> bool:
 
 func _notification(what: int) -> void:
 	match what:
-		NOTIFICATION_APPLICATION_FOCUS_OUT:
-			if state != null and mode == Mode.PLAY and is_visible_in_tree():
-				state.set_paused(true)
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+			pause_and_save()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			_request_save()
 		NOTIFICATION_VISIBILITY_CHANGED:
 			# Charge the time while shown; nothing while hidden.
 			if is_node_ready():
 				_close_interval()
+
+
+## The app lost focus or went to the background (Android may then kill it
+## without a close request): pause and save at once (PLAY, while shown).
+## Saves once: a pause that flips saves through paused_changed; an already
+## paused or complete game is saved unless nothing changed since the last
+## save (Android sends focus-out, then paused). Coming back never resumes.
+func pause_and_save() -> void:
+	if state == null or mode != Mode.PLAY or not is_visible_in_tree():
+		return
+	var was_paused: bool = state.paused
+	state.set_paused(true)
+	if state.paused == was_paused and not _saved_clean:
+		_request_save()
 
 
 func _on_paused_changed(is_paused: bool) -> void:
@@ -359,6 +454,23 @@ func request_back() -> void:
 		return
 	_request_save()
 	back_requested.emit()
+
+
+## The Android back button, and Esc with nothing selected (not while
+## paused: Esc does nothing then): Stay while the Back dialog is open;
+## Continue (to the results) on a solved game; otherwise the Back flow
+## (pause, save, confirm; a REVIEW leaves at once). The HUD Back button
+## calls request_back() directly, so it still leaves a solved game.
+func go_back() -> void:
+	if state == null:
+		return
+	if confirm.is_open():
+		confirm.cancel()
+	elif mode == Mode.PLAY and state.is_complete():
+		_end_celebration()
+		_on_continue_pressed()
+	else:
+		request_back()
 
 
 func _on_confirm_stay() -> void:
@@ -452,7 +564,7 @@ func handle_key(key: InputEventKey) -> bool:
 		if state.selected != GameState.NO_CELL:
 			state.deselect()
 		else:
-			request_back()
+			go_back()
 		return true
 	return false
 
@@ -466,7 +578,7 @@ func _handle_review_key(key: InputEventKey) -> bool:
 		state.toggle_highlight(digit)
 		return true
 	if key.keycode == KEY_ESCAPE:
-		request_back()
+		go_back()
 		return true
 	return false
 
@@ -520,6 +632,7 @@ func _refresh_hud_empty() -> void:
 	time_row.visible = true
 	actions.visible = true
 	review_label.visible = false
+	_relayout()
 	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.disabled = true
 	pause_button.text = "Pause"

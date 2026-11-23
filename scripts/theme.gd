@@ -30,7 +30,6 @@ static func set_palette(p: Palette) -> void:
 # --- Sizes -------------------------------------------------------------------
 
 const BOARD_SIZE: float = 612.0
-const CELL_SIZE: float = BOARD_SIZE / 9.0
 const LINE_THIN_WIDTH: float = 1.0
 const LINE_THICK_WIDTH: float = 3.0
 const SELECTED_OUTLINE_WIDTH: float = 3.0
@@ -53,8 +52,14 @@ const TIME_FONT_SIZE: int = 52
 const PENALTY_FONT_SIZE: int = 26
 ## "Solved · mm:ss" line in the HUD of the read-only review.
 const REVIEW_FONT_SIZE: int = 34
+# Portrait game screen (the HUD is narrower; still >= 16, see ScreenLayout).
+const PORTRAIT_TITLE_FONT_SIZE: int = 24
+const PORTRAIT_TIME_FONT_SIZE: int = 44
+const PORTRAIT_REVIEW_FONT_SIZE: int = 30
 ## Pause button in the HUD's time row (one pad column wide).
 const HUD_BUTTON_SIZE: Vector2 = Vector2(100.0, 52.0)
+## The Pause / Resume button in portrait and on touch devices.
+const TOUCH_PAUSE_WIDTH: float = 116.0
 const PAUSE_TITLE_FONT_SIZE: int = 44
 const PAUSE_NOTE_FONT_SIZE: int = 18
 const PANEL_WIDTH: float = 380.0
@@ -126,6 +131,7 @@ static func style_line_edit(edit: LineEdit) -> void:
 	edit.add_theme_stylebox_override(&"normal", normal)
 	edit.add_theme_stylebox_override(&"focus", focus)
 	edit.add_theme_color_override(&"font_color", p.text)
+	edit.add_theme_color_override(&"font_selected_color", p.text)
 	edit.add_theme_color_override(&"font_placeholder_color", p.text_disabled)
 	edit.add_theme_color_override(&"caret_color", p.selected_outline)
 	edit.add_theme_color_override(&"selection_color", p.tint_highlight)

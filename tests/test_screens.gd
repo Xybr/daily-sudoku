@@ -321,7 +321,12 @@ func _test_submit_later(t: TestRunner) -> void:
 	gs.finish_celebration()
 	U.tap_key(KEY_ESCAPE)
 	await _frames(t, 2)
-	t.check("later: Esc on a solved game goes straight back", main.current_screen() == title)
+	# Stage 6: Esc (like the Android back button) on the Solved panel is
+	# Continue; Esc on the results is Later.
+	t.check("later: Esc on a solved game continues to the results", main.current_screen() == main.results_screen)
+	U.tap_key(KEY_ESCAPE)
+	await _frames(t, 2)
+	t.check("later: Esc on the results goes back to the title", main.current_screen() == title)
 	t.check("later: card says the result isn't saved", title.card_statuses[0].text.begins_with("Solved")
 		and title.card_details[0].text.contains("not saved"))
 	U.click_control(t, title.cards[0])

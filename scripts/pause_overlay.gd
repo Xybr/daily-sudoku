@@ -15,8 +15,10 @@ signal resume_requested
 const GAP: float = 18.0
 
 var resume_button: Button
+## "or press P / Space" (hidden on phones: layout.key_hints).
+var note: Label
 var _title: Label
-var _note: Label
+var _button_height: float = UiTheme.ACTION_BUTTON_HEIGHT
 
 
 func _ready() -> void:
@@ -38,12 +40,12 @@ func _ready() -> void:
 	resume_button.pressed.connect(resume_requested.emit)
 	add_child(resume_button)
 
-	_note = Label.new()
-	_note.text = "or press P / Space"
-	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_note.add_theme_font_size_override(&"font_size", UiTheme.PAUSE_NOTE_FONT_SIZE)
-	add_child(_note)
+	note = Label.new()
+	note.text = "or press P / Space"
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note.add_theme_font_size_override(&"font_size", UiTheme.PAUSE_NOTE_FONT_SIZE)
+	add_child(note)
 
 	resized.connect(_layout)
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
@@ -51,19 +53,28 @@ func _ready() -> void:
 	_layout()
 
 
+## Touch: no key reminder; the Resume button at least the tap target.
+func apply_layout(layout: ScreenLayout) -> void:
+	note.visible = layout.shows_key_hints()
+	_button_height = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
+	resume_button.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
+	_layout()
+
+
 func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	_title.add_theme_color_override(&"font_color", p.text)
-	_note.add_theme_color_override(&"font_color", p.text_muted)
+	note.add_theme_color_override(&"font_color", p.text_muted)
 	UiTheme.style_button(resume_button)
 	queue_redraw()
 
 
-## Title, button and note stacked in the middle, each centred horizontally.
+## Title, button and note (if shown) stacked in the middle, each centred
+## horizontally.
 func _layout() -> void:
 	var title_h: float = _title.get_minimum_size().y
-	var note_h: float = _note.get_minimum_size().y
-	var button_size := Vector2(200.0, UiTheme.ACTION_BUTTON_HEIGHT)
+	var note_h: float = note.get_minimum_size().y if note.visible else -GAP
+	var button_size := Vector2(200.0, _button_height)
 	var y: float = (size.y - (title_h + GAP + button_size.y + GAP + note_h)) * 0.5
 	_title.position = Vector2(0.0, y).round()
 	_title.size = Vector2(size.x, title_h)
@@ -71,8 +82,8 @@ func _layout() -> void:
 	resume_button.position = Vector2((size.x - button_size.x) * 0.5, y).round()
 	resume_button.size = button_size
 	y += button_size.y + GAP
-	_note.position = Vector2(0.0, y).round()
-	_note.size = Vector2(size.x, note_h)
+	note.position = Vector2(0.0, y).round()
+	note.size = Vector2(size.x, maxf(note_h, 0.0))
 
 
 func _draw() -> void:

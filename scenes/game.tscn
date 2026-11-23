@@ -29,17 +29,8 @@ mouse_filter = 2
 [node name="Frame" type="Control" parent="."]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -640.0
-offset_top = -360.0
-offset_right = 640.0
-offset_bottom = 360.0
-grow_horizontal = 2
-grow_vertical = 2
+offset_right = 1280.0
+offset_bottom = 720.0
 mouse_filter = 2
 
 [node name="BackButton" type="Button" parent="Frame"]
@@ -107,101 +98,111 @@ layout_mode = 2
 focus_mode = 0
 script = ExtResource("5_solved")
 
-[node name="Column" type="VBoxContainer" parent="Frame"]
+[node name="TitleLabel" type="Label" parent="Frame"]
+unique_name_in_owner = true
 layout_mode = 0
 offset_left = 818.0
 offset_top = 54.0
 offset_right = 1142.0
-offset_bottom = 666.0
-mouse_filter = 2
-theme_override_constants/separation = 12
+offset_bottom = 93.0
+text = "Medium"
+clip_text = true
 
-[node name="Hud" type="VBoxContainer" parent="Frame/Column"]
+[node name="Hud" type="VBoxContainer" parent="Frame"]
 unique_name_in_owner = true
-layout_mode = 2
-size_flags_vertical = 3
+layout_mode = 0
+offset_left = 818.0
+offset_top = 99.0
+offset_right = 1142.0
+offset_bottom = 262.0
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="TitleLabel" type="Label" parent="Frame/Column/Hud"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Medium"
-
-[node name="TimeRow" type="HBoxContainer" parent="Frame/Column/Hud"]
+[node name="TimeRow" type="HBoxContainer" parent="Frame/Hud"]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 12
 
-[node name="TimeLabel" type="Label" parent="Frame/Column/Hud/TimeRow"]
+[node name="TimeLabel" type="Label" parent="Frame/Hud/TimeRow"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "00:00"
 
-[node name="PenaltyLabel" type="Label" parent="Frame/Column/Hud/TimeRow"]
+[node name="PenaltyLabel" type="Label" parent="Frame/Hud/TimeRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 vertical_alignment = 1
 
-[node name="PauseButton" type="Button" parent="Frame/Column/Hud/TimeRow"]
+[node name="PauseButton" type="Button" parent="Frame/Hud/TimeRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 focus_mode = 0
 text = "Pause"
 
-[node name="ReviewLabel" type="Label" parent="Frame/Column/Hud"]
+[node name="ReviewLabel" type="Label" parent="Frame/Hud"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 text = "Solved"
 
-[node name="StatsRow" type="HBoxContainer" parent="Frame/Column/Hud"]
+[node name="StatsRow" type="HBoxContainer" parent="Frame/Hud"]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 28
 
-[node name="MistakesLabel" type="Label" parent="Frame/Column/Hud/StatsRow"]
+[node name="MistakesLabel" type="Label" parent="Frame/Hud/StatsRow"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Mistakes: 0"
 
-[node name="HintsLabel" type="Label" parent="Frame/Column/Hud/StatsRow"]
+[node name="HintsLabel" type="Label" parent="Frame/Hud/StatsRow"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Hints: 0"
 
-[node name="Pad" type="Control" parent="Frame/Column"]
+[node name="Pad" type="Control" parent="Frame"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 0
+offset_left = 818.0
+offset_top = 274.0
+offset_right = 1142.0
+offset_bottom = 598.0
 script = ExtResource("3_pad")
 
-[node name="Actions" type="HBoxContainer" parent="Frame/Column"]
+[node name="Actions" type="BoxContainer" parent="Frame"]
 unique_name_in_owner = true
-layout_mode = 2
+layout_mode = 0
+offset_left = 818.0
+offset_top = 610.0
+offset_right = 1142.0
+offset_bottom = 666.0
 mouse_filter = 2
 theme_override_constants/separation = 12
 
-[node name="HintButton" type="Button" parent="Frame/Column/Actions"]
+[node name="HintButton" type="Button" parent="Frame/Actions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 focus_mode = 0
 text = "Hint"
 
-[node name="EraseButton" type="Button" parent="Frame/Column/Actions"]
+[node name="EraseButton" type="Button" parent="Frame/Actions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 focus_mode = 0
 text = "Erase"
 
-[node name="UndoButton" type="Button" parent="Frame/Column/Actions"]
+[node name="UndoButton" type="Button" parent="Frame/Actions"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 focus_mode = 0
 text = "Undo"
