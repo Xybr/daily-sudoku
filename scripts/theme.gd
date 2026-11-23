@@ -60,6 +60,23 @@ const CELEBRATION_SECONDS: float = 0.8
 ## Width of the wave front, as a fraction of the sweep (0-1).
 const CELEBRATION_WAVE_WIDTH: float = 0.35
 
+# Title, results, leaderboard, Back confirmation (Stage 4).
+const SCREEN_TITLE_FONT_SIZE: int = 44
+const SUBTITLE_FONT_SIZE: int = 22
+const CARD_SIZE: Vector2 = Vector2(300.0, 230.0)
+const CARD_GAP: float = 32.0
+const CARD_TITLE_FONT_SIZE: int = 34
+const CARD_STATUS_FONT_SIZE: int = 22
+const CARD_DETAIL_FONT_SIZE: int = 16
+## Back / Leaderboard / tab buttons.
+const NAV_BUTTON_SIZE: Vector2 = Vector2(120.0, 48.0)
+const NAV_FONT_SIZE: int = 20
+const TABLE_FONT_SIZE: int = 20
+const TABLE_ROW_HEIGHT: float = 36.0
+const NAME_FONT_SIZE: int = 24
+const DIALOG_TITLE_FONT_SIZE: int = 30
+const DIALOG_TEXT_FONT_SIZE: int = 20
+
 
 ## A rounded flat box for buttons and panels.
 static func box(bg: Color, border: Color, border_width: int = 1, radius: int = CORNER_RADIUS) -> StyleBoxFlat:
@@ -83,6 +100,20 @@ static func panel_box() -> StyleBoxFlat:
 	return sb
 
 
+## A LineEdit in the palette's colours (the one control that takes focus).
+static func style_line_edit(edit: LineEdit) -> void:
+	var p: Palette = palette
+	var normal: StyleBoxFlat = box(p.board_bg, p.button_border)
+	normal.set_content_margin_all(10.0)
+	var focus: StyleBoxFlat = box(Color(0, 0, 0, 0), p.selected_outline, 2)
+	edit.add_theme_stylebox_override(&"normal", normal)
+	edit.add_theme_stylebox_override(&"focus", focus)
+	edit.add_theme_color_override(&"font_color", p.text)
+	edit.add_theme_color_override(&"font_placeholder_color", p.text_disabled)
+	edit.add_theme_color_override(&"caret_color", p.selected_outline)
+	edit.add_theme_color_override(&"selection_color", p.tint_highlight)
+
+
 ## Apply the active palette's normal / hover / pressed boxes and font colours
 ## to `button`. `active` gives the "pressed" (highlighted) look in every state.
 static func style_button(button: Button, active: bool = false) -> void:
@@ -99,5 +130,5 @@ static func style_button(button: Button, active: bool = false) -> void:
 		button.add_theme_stylebox_override(&"disabled", box(p.button_bg, p.button_border))
 	button.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
 	for c: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color"]:
-		button.add_theme_color_override(c, p.text)
-	button.add_theme_color_override(&"font_disabled_color", p.text_disabled)
+		button.add_theme_color_override(c, p.text_on_active if active else p.text)
+	button.add_theme_color_override(&"font_disabled_color", p.text_on_active if active else p.text_disabled)

@@ -1,18 +1,333 @@
+class_name Main
 extends Control
-## Main scene. Stage 2: generates today's Medium puzzle (on the main thread for
-## now; Stage 4 moves generation to a thread behind a "Preparing puzzle" state)
-## and shows the game screen. Later stages turn this into the screen switcher
-## (Title, Game, Results, Leaderboard).
+## Main scene: the screen switcher (Title, Game, Results, Leaderboard) and the
+## daily flow. Owns the SaveStore, the Leaderboard and the GenerationJob. The
+## app always opens on the title screen. One player per machine (no
+## profiles).
+##
+## Flow (PLAN.md "Daily flow, saving, leaderboard"):
+## - Title card, Not started (today only): generate the puzzle on a thread
+##   (GenerationJob) behind the card's "Preparing puzzle…" state; clicking the
+##   card again, Esc, opening the leaderboard, the date changing, or quitting
+##   cancels it. The new game is saved at once, so each daily is generated
+##   only once.
+## - A daily already on the leaderboard is never generated or played again,
+##   even if its save record is gone (lost, reset, or pruned after the OS
+##   clock moved): its card shows Solved and opens that day's leaderboard.
+## - In progress: resume (unpaused) from the save.
+## - Solved, result not submitted: the results screen. Submitted: REVIEW.
+## - GameScreen.save_requested writes the bound game to the save (and the
+##   finish time, the first time it is seen complete). Back returns to the
+##   title; Continue on the Solved panel opens the results screen.
+## - Results -> Save: the finish time is made durable first, then the entry
+##   goes to the leaderboard (once per daily: Leaderboard.add() refuses a
+##   second), and only once that file is written is the daily marked
+##   submitted. The leaderboard then opens on that day and difficulty with the
+##   new entry highlighted.
+## - Past midnight: a game keeps its puzzle's date. The title shows today's
+##   three dailies plus earlier ones still unfinished (or unsubmitted), and
+##   re-reads today's date whenever it is shown, before acting on a card, and
+##   every DAY_CHECK_SECONDS while it is up.
+##
+## Test seams (set before the node enters the tree): save_path,
+## leaderboard_path, today_fn, now_fn, generate_fn.
 
+const TitleScene: PackedScene = preload("res://scenes/title.tscn")
 const GameScene: PackedScene = preload("res://scenes/game.tscn")
+const ResultsScene: PackedScene = preload("res://scenes/results.tscn")
+const LeaderboardScene: PackedScene = preload("res://scenes/leaderboard.tscn")
 
+## Earlier unfinished dailies listed on the title, at most.
+const MAX_EARLIER_SHOWN: int = 3
+## How often the title re-reads today's date while it is shown.
+const DAY_CHECK_SECONDS: float = 1.0
+
+var save_path: String = SaveStore.DEFAULT_PATH
+var leaderboard_path: String = Leaderboard.DEFAULT_PATH
+## Returns today's local date as "YYYY-MM-DD".
+var today_fn: Callable = _system_today
+## Returns the current unix time in whole seconds.
+var now_fn: Callable = _system_now
+## (date: String, difficulty: int, cancel: SudokuGenerator.CancelToken) ->
+## Puzzle. Runs on the generation thread; must touch no nodes.
+var generate_fn: Callable = _generate_daily
+
+var store: SaveStore
+var leaderboard: Leaderboard
+var generation: GenerationJob = GenerationJob.new()
+var title_screen: TitleScreen
 var game_screen: GameScreen
-var game_state: GameState
+var results_screen: ResultsScreen
+var leaderboard_screen: LeaderboardScreen
+## The date the title shows.
+var today: String = ""
+
+var _screens: Array[Control] = []
+## The daily shown on the game or results screen.
+var _cur_date: String = ""
+var _cur_difficulty: int = -1
+var _day_check: float = 0.0
+## Tab the leaderboard opens on from the title.
+var _board_difficulty: int = Daily.Difficulty.EASY
 
 
 func _ready() -> void:
-	var puzzle: Puzzle = SudokuGenerator.generate_daily(Daily.today_string(), Daily.Difficulty.MEDIUM)
-	game_state = GameState.new(puzzle)
+	today = today_fn.call()
+	store = SaveStore.new(save_path)
+	store.load_file()
+	if store.prune(today) > 0:
+		store.save_file()
+	leaderboard = Leaderboard.new(leaderboard_path)
+	leaderboard.load_file()
+
+	title_screen = TitleScene.instantiate()
 	game_screen = GameScene.instantiate()
-	add_child(game_screen)
-	game_screen.bind(game_state)
+	results_screen = ResultsScene.instantiate()
+	leaderboard_screen = LeaderboardScene.instantiate()
+	_screens = [title_screen, game_screen, results_screen, leaderboard_screen]
+	for screen in _screens:
+		screen.visible = false
+		add_child(screen)
+	title_screen.card_pressed.connect(_on_card_pressed)
+	title_screen.leaderboard_pressed.connect(_on_title_leaderboard)
+	title_screen.cancel_requested.connect(cancel_generation)
+	game_screen.save_requested.connect(_on_save_requested)
+	game_screen.back_requested.connect(_on_game_back)
+	game_screen.continue_requested.connect(_on_game_continue)
+	results_screen.submitted.connect(_on_results_submitted)
+	results_screen.later_requested.connect(show_title)
+	leaderboard_screen.back_requested.connect(show_title)
+	show_title()
+
+
+func _process(delta: float) -> void:
+	poll_generation()
+	if title_screen.visible:
+		_day_check += delta
+		if _day_check >= DAY_CHECK_SECONDS:
+			_day_check = 0.0
+			check_day()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		generation.stop()
+
+
+func _exit_tree() -> void:
+	generation.stop()
+
+
+# --- Screens -------------------------------------------------------------------
+
+## The visible screen.
+func current_screen() -> Control:
+	for screen in _screens:
+		if screen.visible:
+			return screen
+	return null
+
+
+func _show(screen: Control) -> void:
+	for s in _screens:
+		s.visible = s == screen
+
+
+func show_title() -> void:
+	_show(title_screen)
+	_day_check = 0.0
+	today = today_fn.call()
+	refresh_title()
+
+
+## Re-read today's date. If it changed (midnight passed): cancel a puzzle
+## being prepared for the old day and refresh the title.
+func check_day() -> void:
+	var now: String = today_fn.call()
+	if now == today:
+		return
+	today = now
+	if generation.is_busy() and generation.date != today:
+		generation.cancel()
+	if title_screen.visible:
+		refresh_title()
+
+
+func refresh_title() -> void:
+	var statuses: Array[DailyStatus] = []
+	for d: int in Daily.DIFFICULTIES:
+		statuses.append(DailyStatus.build(store, leaderboard, today, d))
+	title_screen.show_day(today, statuses, DailyStatus.earlier_open(store, leaderboard, today, MAX_EARLIER_SHOWN))
+	title_screen.set_preparing(generating_difficulty())
+
+
+func _on_card_pressed(date: String, difficulty: int) -> void:
+	if date == today:
+		check_day()
+		if date != today:
+			return  # the card was yesterday's; the title now shows the new day
+	if generation.is_busy():
+		if date == generation.date and difficulty == generation.difficulty:
+			cancel_generation()
+		return
+	var entry: Leaderboard.Entry = leaderboard.find_daily(date, difficulty)
+	var game: GameState = store.get_game(date, difficulty)
+	if game == null:
+		if entry != null:
+			_open_board(difficulty, date, entry)  # solved here before; never again
+		elif date == today:
+			generation.start(generate_fn, date, difficulty)
+			title_screen.set_preparing(difficulty)
+		return
+	if not game.is_complete():
+		_open_game(game, GameScreen.Mode.PLAY)
+	elif store.is_submitted(date, difficulty) or entry != null:
+		if not store.is_submitted(date, difficulty):
+			store.set_submitted(date, difficulty)  # on the board already
+			store.save_file()
+		_open_game(game, GameScreen.Mode.REVIEW)
+	else:
+		_open_results(game)
+
+
+func _on_title_leaderboard() -> void:
+	cancel_generation()
+	_open_board(_board_difficulty, today, null)
+
+
+func _open_board(difficulty: int, date: String, highlight: Leaderboard.Entry) -> void:
+	_show(leaderboard_screen)
+	leaderboard_screen.show_board(leaderboard, today, difficulty, date, false, highlight)
+
+
+func _open_game(game: GameState, mode: GameScreen.Mode) -> void:
+	_cur_date = game.puzzle.date
+	_cur_difficulty = game.puzzle.difficulty
+	_show(game_screen)
+	game_screen.bind(game, mode)
+
+
+func _open_results(game: GameState) -> void:
+	_cur_date = game.puzzle.date
+	_cur_difficulty = game.puzzle.difficulty
+	_show(results_screen)
+	results_screen.show_result(game, store.player_name)
+
+
+# --- Game screen -----------------------------------------------------------------
+
+func _on_save_requested() -> void:
+	var game: GameState = game_screen.state
+	if game == null:
+		return
+	store.put_game(game)
+	var p: Puzzle = game.puzzle
+	if game.is_complete() and store.finished_at(p.date, p.difficulty) == 0:
+		store.set_finished_at(p.date, p.difficulty, now_fn.call())
+	store.save_file()
+
+
+func _on_game_back() -> void:
+	game_screen.bind(null)
+	show_title()
+
+
+func _on_game_continue() -> void:
+	var game: GameState = game_screen.state
+	game_screen.bind(null)
+	if game == null or not game.is_complete() \
+			or leaderboard.find_daily(game.puzzle.date, game.puzzle.difficulty) != null:
+		show_title()
+	else:
+		_open_results(game)
+
+
+# --- Results -------------------------------------------------------------------
+
+func _on_results_submitted(player_name: String) -> void:
+	var d: String = _cur_date
+	var k: int = _cur_difficulty
+	var game: GameState = store.get_game(d, k)
+	if game == null or not game.is_complete():
+		show_title()
+		return
+	var finished: int = store.finished_at(d, k)
+	if finished == 0:
+		# Durable before the leaderboard sees it, so a retry after a crash
+		# carries the same finish time.
+		finished = now_fn.call()
+		store.set_finished_at(d, k, finished)
+		store.save_file()
+	var entry: Leaderboard.Entry = leaderboard.find_daily(d, k)  # already there: never twice
+	if entry == null:
+		entry = leaderboard.add(Leaderboard.Entry.from_game(game, player_name, finished))
+		if not leaderboard.save_file():
+			leaderboard.entries.erase(entry)
+			results_screen.fail("Couldn't save the leaderboard. Try again.")
+			return
+		store.player_name = player_name
+	store.set_submitted(d, k)
+	store.save_file()
+	_board_difficulty = k
+	_open_board(k, d, entry)
+
+
+# --- Generation ------------------------------------------------------------------
+
+## True while a puzzle is being prepared (not cancelled).
+func is_generating() -> bool:
+	return generation.is_busy()
+
+
+## The difficulty being prepared for today, or TitleScreen.NO_PREPARING.
+func generating_difficulty() -> int:
+	return generation.difficulty if generation.is_busy() and generation.date == today \
+			else TitleScreen.NO_PREPARING
+
+
+## Cancel the puzzle being prepared (no-op if none). Never waits.
+func cancel_generation() -> void:
+	generation.cancel()
+	if title_screen != null and title_screen.preparing != TitleScreen.NO_PREPARING:
+		title_screen.set_preparing(TitleScreen.NO_PREPARING)
+
+
+## Join a finished generation and open its game (called every frame).
+func poll_generation() -> void:
+	if not generation.is_alive():
+		return
+	var date: String = generation.date
+	var difficulty: int = generation.difficulty
+	var puzzle: Puzzle = generation.poll()
+	if generation.is_alive():
+		return  # still running
+	if title_screen.preparing != TitleScreen.NO_PREPARING:
+		title_screen.set_preparing(TitleScreen.NO_PREPARING)
+	if puzzle == null:
+		return
+	if puzzle.date != date or puzzle.difficulty != difficulty:
+		push_error("Main: generated puzzle is for %s/%d, expected %s/%d" % [puzzle.date, puzzle.difficulty,
+			date, difficulty])
+		return
+	var game := GameState.new(puzzle)
+	store.put_game(game)
+	store.save_file()
+	if title_screen.visible:
+		_open_game(game, GameScreen.Mode.PLAY)
+	else:
+		refresh_title()
+
+
+# --- Defaults for the seams ------------------------------------------------------
+
+func _system_today() -> String:
+	return Daily.today_string()
+
+
+func _system_now() -> int:
+	return int(Time.get_unix_time_from_system())
+
+
+## The real generator (runs on the generation thread).
+static func _generate_daily(date: String, difficulty: int, token: SudokuGenerator.CancelToken) -> Puzzle:
+	return SudokuGenerator.generate_daily(date, difficulty, token)

@@ -15,6 +15,11 @@ const NAMES: Array[String] = ["Easy", "Medium", "Hard"]
 const CLUE_MIN: Array[int] = [36, 29, 25]
 const CLUE_MAX: Array[int] = [40, 34, 28]
 
+## Index = Time.Weekday (0 = Sunday) / month - 1.
+const WEEKDAY_NAMES: Array[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const MONTH_NAMES: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August",
+	"September", "October", "November", "December"]
+
 const FNV32_OFFSET: int = 0x811C9DC5
 const FNV32_PRIME: int = 0x01000193
 const MASK32: int = 0xFFFFFFFF
@@ -65,6 +70,22 @@ static func add_days(date_str: String, days: int) -> String:
 		return ""
 	var unix: int = Time.get_unix_time_from_datetime_string(date_str)
 	return Time.get_date_string_from_unix_time(unix + days * 86400)
+
+
+## "Monday 23 November 2026" for a valid "YYYY-MM-DD" (else the text as is).
+static func long_date(date_str: String) -> String:
+	if not is_valid_date_string(date_str):
+		return date_str
+	var d: Dictionary = Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
+	return "%s %d %s %d" % [WEEKDAY_NAMES[d["weekday"]], d["day"], MONTH_NAMES[d["month"] - 1], d["year"]]
+
+
+## "Sun 22 Nov" for a valid "YYYY-MM-DD" (else the text as is).
+static func short_date(date_str: String) -> String:
+	if not is_valid_date_string(date_str):
+		return date_str
+	var d: Dictionary = Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
+	return "%s %d %s" % [WEEKDAY_NAMES[d["weekday"]].left(3), d["day"], MONTH_NAMES[d["month"] - 1].left(3)]
 
 
 static func key(difficulty: int) -> String:

@@ -33,6 +33,9 @@ const SUITES: PackedStringArray = [
 	"res://tests/test_clock.gd",
 	"res://tests/test_board_input.gd",
 	"res://tests/test_game_screen.gd",
+	"res://tests/test_save.gd",
+	"res://tests/test_leaderboard.gd",
+	"res://tests/test_screens.gd",
 ]
 ## Hard cap on the suites' total run time.
 const WATCHDOG_SECONDS: float = 120.0
@@ -113,6 +116,7 @@ func _process(_delta: float) -> bool:
 
 
 func _run_all() -> void:
+	_remove_temp_files()
 	for path in _suites:
 		if _timed_out:
 			return
@@ -137,8 +141,16 @@ func _run_all() -> void:
 			paused = false
 	if _timed_out:
 		return
+	_remove_temp_files()
 	_disarm()
 	await _finish()
+
+
+## Delete TestUtil.TEMP_ROOT (left over by an aborted run, or by a suite).
+func _remove_temp_files() -> void:
+	var util: GDScript = load("res://tests/test_util.gd")
+	if util != null and util.can_instantiate():
+		util.call("remove_tree", util.get_script_constant_map()["TEMP_ROOT"])
 
 
 func _on_watchdog() -> void:

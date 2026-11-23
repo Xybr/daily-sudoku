@@ -42,7 +42,7 @@
   - After a hint nothing is selected, the hinted digit is highlighted (like a pad fill), and the keyboard cursor sits on the hinted cell.
   - No hints while paused or once complete. A hint that fills the last cell completes the puzzle.
 - The puzzle is complete when every cell matches the solution. The timer stops, the board plays a short celebration, and the results screen appears.
-  - Celebration: a tint wave sweeps the board diagonally from the top-left (0.8 s). Then a "Solved!" panel over the board shows Time, Mistakes n × 30 s, Hints n × 60 s and Total, with a Continue button (`SolvedPanel.continue_requested`, re-emitted by `GameScreen`). Stage 4 swaps the panel for the results screen. Re-opening an already solved game shows the panel without the wave.
+  - Celebration: a tint wave sweeps the board diagonally from the top-left (0.8 s). Then a "Solved!" panel over the board shows Time, Mistakes n × 30 s, Hints n × 60 s and Total, with a Continue button (`SolvedPanel.continue_requested`, re-emitted by `GameScreen`). Stage 4 kept the panel as the "Solved!" moment; its Continue opens the results screen. Re-opening an already solved game shows the panel without the wave.
 - Once complete, the board is frozen: no selection, entries, undo, hints or pause. Clicking a cell or pressing a digit only toggles the highlight. Completing clears the selection and the highlight.
 
 ### Timer and pause
@@ -63,7 +63,7 @@
     - after every move (`move_made`; the completing move's `move_made` comes after `completed`, so this also covers completion);
     - on pause, and before `back_requested`;
     - on `NOTIFICATION_WM_CLOSE_REQUEST`;
-    - every 10 s of play (whenever `floori(elapsed / 10)` grows).
+    - every 2 s of play (whenever `floori(elapsed / 2)` grows; 10 s before the Stage 4 review).
     It never fires on `changed`. Each emission first charges the time so far.
   - **Review mode**: `bind(game, GameScreen.Mode.REVIEW)` is the read-only view of a solved daily.
     - The HUD shows "Solved · mm:ss" (the score time) in place of the time row, and hides the action row. There is no Solved panel or celebration.
@@ -80,6 +80,20 @@
 - A solved daily can't be replayed for a time. Its card opens a read-only view of the solved board.
 - **Results screen**: final time with its breakdown (elapsed, mistakes × 30 s, hints × 60 s), a name field (remembers the last name used, max 12 chars), and Save. After saving, it shows the leaderboard for that day and difficulty with the new entry highlighted.
 - **Leaderboard screen**: tabs for Easy / Medium / Hard, a date picker (previous/next day, defaults to today), and the top 10 for that date by score time (ties broken by fewer mistakes, then earlier finish). A second view, **All-time best**, shows the top 10 across all dates for the difficulty. Stored in `user://leaderboard.json`.
+- Decisions (Stage 4):
+  - **One player per machine** (decided with the user): no profiles. The save holds one game per daily, and the leaderboard at most **one entry per daily** (date + slot). `Leaderboard.add()` refuses a second entry whatever its finish time. A daily already on the board is never generated or played again, even if its save record is gone (lost, reset, or pruned after the OS clock moved forward). Its card shows *Solved* with its rank, and clicking it opens that day's leaderboard. The per-day board therefore shows a single row; the all-time view is the real ranking.
+  - `Main` is the screen switcher. One `GameScreen` is reused through `bind()`; it is unbound (`bind(null)`) whenever it is left. `bind()` now charges the outgoing clock (`_close_interval()`) first.
+  - **Files**: `JsonFile` writes `<path>.tmp`, then renames it over the real file. A finished temp file found without the real file (a crash between the remove and the rename on Windows) is recovered and promoted, by both `read()` and `write()`. An **older** `version` is upgraded step by step through the store's `MIGRATIONS` table (`{from: Callable}`; empty for now), and the original is kept as `<path>.v<n>.bak`. A file that is not JSON or not an object, has a newer or invalid version, or can't be migrated is copied to `<path>.bad`, and the app starts fresh. Bad records or entries are dropped, and the whole file is first copied to `.bad` (so, for example, a record in an old GameState format is never lost for good). Unknown keys are ignored. Numbers read from JSON must be whole and in range (times and counts at most 1e9; finish times at most 2^53), so a huge value can't wrap around and rank first. Typed checks only: no `==` between mixed JSON types. Nothing logs an error.
+  - **save.json** (version 1): `settings.player_name` and one record per daily (`date`, `difficulty` slot, `game` = `GameState.to_dict()` including the puzzle, `submitted`, `finished_at`). A record is dropped if its game doesn't parse or belongs to another date or slot. `submitted` is only believed for a complete game. A new puzzle is saved as soon as it is generated, so each daily is generated once.
+  - **Pruning**: on launch, records more than 30 days older than today are dropped, unfinished or not, so the file stays bounded. The leaderboard is never pruned.
+  - **Leaderboard** entries: `{name, date, difficulty, score_s, elapsed_s, mistakes, hints, finished_at}`. Tabs and records use the **requested difficulty slot** (the card the player clicked), not the measured grade. They differ only for a generator fallback, which practically never happens. Order: score, then mistakes, then `finished_at`, then name (a total order). `finished_at` is the unix time of the save that first sees the game complete.
+  - **One result per daily**: the save's `submitted` flag, Save disabled after one press, and `Leaderboard.add()` refusing a second entry for the daily. On Save: the finish time is saved first (if it wasn't yet), then the leaderboard entry. Only if that file was written is the daily marked `submitted`. Otherwise the results screen shows "Couldn't save the leaderboard. Try again." and re-enables Save. A daily with a board entry but no `submitted` flag (a crash in between) counts as submitted, and the flag is repaired. A REVIEW never submits.
+  - **Title cards**: *Not started* · *In progress — score so far* (elapsed + penalties; the detail line splits it, e.g. "05:12 played + 0:30 penalties") · *Solved — score*, with "Rank #n all-time" once submitted, or "Result not saved · click to save". The rank is all-time, because a per-day board on one machine holds a single result per day. Clicking a card: Not started → generate; In progress → resume, unpaused; Solved and unsubmitted → results; Solved and submitted → REVIEW. Keys: 1 / 2 / 3, L for the leaderboard.
+  - **Preparing** (`GenerationJob`: start / cancel / poll / stop): only one generation at a time. The card turns blue ("Preparing puzzle…") and the other cards are disabled. Clicking the card again, Esc, or opening the leaderboard cancels it at once (`CancelToken`; the thread is joined once it stops). Quitting or freeing Main cancels and joins the thread. Only today's dailies can be started. When the date changes, a preparation for the old day is cancelled, and a card click re-checks the date first.
+  - **Past midnight**: a game keeps its puzzle's date (save record, leaderboard entry). The title re-reads today's date whenever it is shown and every second while it is up. Earlier dailies that are unfinished, or solved but unsubmitted, appear as an "Unfinished:" row (at most 3, newest first) until they are done or pruned.
+  - **Back**: Esc with nothing selected, or the HUD Back button (top left). While timing it pauses first (the board is hidden, the clock stops, the game saves), then shows an in-scene `ConfirmPanel` ("Leave puzzle? Your progress and time are saved.") with Stay selected. Stay resumes, unless the game was already paused. Leave saves and returns to the title. Checkpoint saves now happen every **2 s** of play (was 10 s), so killing the process loses at most 2 s. Dialog keys: Left / Right / Tab / A / D move the choice, Enter / Space pick it, Esc = Stay. Every other key is swallowed. A solved game or a REVIEW leaves at once. Esc while paused still does nothing; the Back button works while paused.
+  - **Results**: "Solved!", difficulty and date, `ResultBreakdown`, the name field (prefilled and selected, 12 characters, an empty name becomes "Player"), and Later / Save result. Enter saves and Esc = Later, even when the field isn't being edited (caught in `_input`). The subtitle shows the slot difficulty, as the tabs do. The `LineEdit` is the only focusable control in the game. It is focused on show and loses focus on save or hide, and the game screen is hidden and unbound meanwhile, so typed digits only go into the name. Later returns to the title, and the card still offers the save. After saving, the leaderboard opens on that day and difficulty with the new row highlighted; its Back returns to the title.
+  - **Leaderboard keys**: Esc back, Left / Right day, 1 / 2 / 3 tabs, A all-time. Next is disabled at today. The all-time view adds a Date column. The empty state reads "No Medium results for <date>." If the highlighted result is below the top 10, a footer says "Your result: #n · name · time". Opened from the title, it shows the Easy tab, or the difficulty of the last result saved.
 
 ### Puzzle generation
 - Seed = hash of `"YYYY-MM-DD:difficulty"` into a `RandomNumberGenerator`. Every random choice goes through that RNG (own Fisher-Yates; never the global RNG or `Array.shuffle()`), so a given date always produces the same puzzle.
@@ -102,7 +116,8 @@
 | Undo | Undo button | Ctrl+Z |
 | Hint | Hint button | H |
 | Pause / resume | Pause button, Resume on the overlay | P / Space |
-| Back to title | Back button | Esc when nothing is selected and not paused (saves; asks to confirm while timing) |
+| Back to title | Back button (top left) | Esc when nothing is selected and not paused (pauses, saves, asks to confirm while timing) |
+| Open a daily (title) | card | 1 / 2 / 3 |
 
 ## Architecture
 ```
@@ -119,14 +134,20 @@ sudoku/
     daily.gd                # date string, seed derivation, difficulty params
     game_state.gd           # RefCounted model: puzzle, solution, entries, mistakes, hints, undo stack, highlight, selection, elapsed; signals; no nodes
     timer_clock.gd          # pausable elapsed-time accounting (testable with injected deltas)
+    json_file.gd            # version-tagged JSON read (missing/corrupt/backup) and atomic write (temp + rename)
     save_store.gd           # user:// JSON load/save for progress + settings (path injectable for tests)
     leaderboard.gd          # entries, sorting, top-N queries, persistence (path injectable)
+    daily_status.gd         # title-card state of one daily (from the save + leaderboard)
+    generation_job.gd       # the puzzle generation thread (start / cancel / poll / stop)
+    key_input.gd            # shared key helpers (digit keys with the AZERTY fallback)
+    confirm_panel.gd        # in-scene Stay / Leave dialog (not a Window)
     board_view.gd           # Control: draws grid, hit-testing, emits cell_clicked; celebration wave
     pause_overlay.gd        # Control: opaque "Paused" cover over the board with Resume
     solved_panel.gd         # PanelContainer: "Solved!" time breakdown + Continue (Stage 4 replaces it)
     result_breakdown.gd     # VBox: Time / Mistakes / Hints / Total rows (Solved panel now, results screen later)
     number_pad.gd           # Control: 9 buttons, toggle visuals, remaining counts
     game_screen.gd, title_screen.gd, results_screen.gd, leaderboard_screen.gd, main.gd
+                            # (title / results / leaderboard build their UI in code; their .tscn is a root + script)
     theme.gd                # colours / sizes in one place
   tests/
     run_tests.gd            # same pattern as pong: runtime-loaded suites, watchdog, fail on any logged error
@@ -148,6 +169,10 @@ Rule: game logic (`game_state.gd` and everything below it) never touches nodes. 
      - Add Pause and Hint to the `Actions` row and the HUD lines to the `Hud` box in `game.tscn`.
 4. **Daily flow and persistence**: title screen with three cards and states, generation thread with preparing state, save and resume, past-midnight rule, solved read-only view, results screen with name entry, leaderboard screen (per-day tabs, date stepping, all-time). Save files version-tagged, and corrupt or missing files handled safely.
 5. **Polish**: dark theme toggle (saved), small animations (cell pop on fill, a wave on completion, a shake on a mistake), keyboard focus visuals, window resize check, export preset for Windows.
+   - Notes from the Stage 4 review:
+     - Keyboard focus visuals mean the game's own drawn selection (cards, dialog choice, tabs), not Godot focus. Only the results name field takes real focus.
+     - Stretch aspect is currently "keep" (letterbox).
+     - Settings (dark mode) need their own small file loaded before the screens' `_ready`, so a corrupt save can't reset them. Today the player name lives in `save.json`.
 
 ## Gauntlet method
 Each stage runs this gauntlet before the next stage may start (same method as `../pong`):
@@ -162,6 +187,7 @@ Each stage runs this gauntlet before the next stage may start (same method as `.
 5. The gate also runs Godot headless (`D:\Games\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`, v4.7.2) from `C:\Users\mdyer\Dev\Godot`: `--headless --path sudoku --import`, `--headless --path sudoku --script res://tests/run_tests.gd`, and `--headless --path sudoku --quit-after 600`. Visual changes are also checked by rendering frames with `--write-movie` from a temporary harness (which must release every input it presses, and is deleted afterwards). All must exit 0 with no errors in the output.
 
 ## Status
+- [x] Stage 4 — gate PASS after one fix round (774/774 tests; 775/775 with `--sample=30`). One player per machine (user decision). Title screen with 3 cards and an Unfinished row. Puzzles generate on a GenerationJob thread, cancellable, joined on every path. Save and leaderboard files are version-tagged JSON: written via temp file and rename, upgraded step by step, with `.bad` backups for corrupt files. Autosaves every move, on pause, on back and close, and every 2 s. Back asks for confirmation, pausing first. The results screen has name entry. Leaderboard has per-day and all-time views and highlights your row. One entry per daily, enforced in Leaderboard.add and the card logic, so changing the OS clock can't replay a daily. Carried into Stage 5: settings get their own file before dark mode. If the `.bad` copy fails, rename the original. A puzzle that is saved unfinished but already on the board should be treated as Solved. `poll_generation` should re-check the date.
 - [x] Stage 3 — gate PASS after one fix round (573/573 tests). The wall-clock TimerClock charges each interval by the run state at its start. The interval is flushed on `timing_will_change` before pause or completion, so a stall before focus-out, P or the final move is charged. A single gap is capped at 60 s, and the first interval after bind is skipped. Pause hides the board digits and pad counts. Focus loss auto-pauses (edge-triggered). Hint: +60 s, locked, sets the undo floor, deterministic tie-break. HUD shows time plus penalty. A 0.8 s celebration wave leads into the Solved panel (ResultBreakdown). For Stage 4: `GameScreen.save_requested` is the single autosave hook (moves, pause, back, close, 10 s checkpoints); `bind(game, mode, start_paused)` with PLAY and REVIEW modes. Carried into Stage 4: call `_close_interval()` before a rebind swaps the clock.
 - [x] Stage 2 — gate PASS after one fix round (364/364 tests). GameState is a node-free model with a cursor, an undo floor, hints stored as history moves, and to_dict/from_dict that replays the history to validate. BoardView, NumberPad and GameScreen bind and rebind safely, with a runtime Palette/UiTheme ready for Stage 5's dark mode. Fixes: the keyboard cursor continues from the last cell after a fill; highlight contrast is at least 4.16:1 for every digit colour; signals fire changed, then mistake_made, then completed, then move_made; digits fall back to the physical key. Note: the count on the active pad button is 4.16:1 (just under AA for small text).
 - [x] Stage 1 — gate PASS after one fix round (156/156 tests; 157/157 with `--sample=30`). Over 200 days × 3 difficulties every puzzle was exact (no fallbacks), unique, logically solvable and sound. Generation: Easy ~5 ms, Medium avg 115 / max 531 ms, Hard avg 327 / max 1528 ms. Hard stalls: 2:153 3:33 4:6, plus 8 with one stall that need a triple or X-wing. Fixes: Hard graded by stall episodes rather than step count. Test runner watchdog now polls a deadline every frame, can run suites on threads and has a backup watchdog thread; a hang exits nonzero. `Puzzle` model in `puzzle.gd` with `date` and validated `to_dict`/`from_dict`. Generator has a `CancelToken`, `MAX_ATTEMPTS` 250, and never ships a puzzle the logic solver can't finish. `Daily.add_days` / `is_valid_date_string`. Renderer is `gl_compatibility`. Gate: `--sample=30` is the full sample; the default run is 10 days.

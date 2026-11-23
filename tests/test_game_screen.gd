@@ -62,6 +62,7 @@ func run(t: TestRunner) -> void:
 	await _test_hint_completes(t)
 	await _test_rebind_complete(t)
 	await _test_bind_before_ready(t)
+	await _test_back_confirm(t)
 	_test_palette(t)
 
 
@@ -433,19 +434,24 @@ func _test_save_hook(t: TestRunner) -> void:
 	_click_cell(t, screen, 3)
 	U.tap_key((KEY_0 + U.wrong_digit(s, 3)) as Key)
 	t.check("save: a move saves the time up to the move", rec.saves() == 6 and is_equal_approx(rec.saved_elapsed[5], 5.0))
-	_play(screen, 4.0)
-	t.check("save: no checkpoint before 10 s", rec.saves() == 6)
-	_play(screen, 1.5)
-	t.check("save: checkpoint when the time crosses 10 s", rec.saves() == 7 and is_equal_approx(s.elapsed, 10.5))
-	_play(screen, 9.0)
-	t.check("save: none until 20 s", rec.saves() == 7)
-	_play(screen, 1.0)
-	t.check("save: checkpoint at 20 s", rec.saves() == 8)
+	_play(screen, 0.5)
+	t.check("save: no checkpoint before 6 s", rec.saves() == 6)
+	_play(screen, 0.6)
+	t.check("save: checkpoint when the time crosses 6 s (every 2 s)", rec.saves() == 7
+		and is_equal_approx(s.elapsed, 6.1))
+	_play(screen, 1.8)
+	t.check("save: none until 8 s", rec.saves() == 7)
+	_play(screen, 0.2)
+	t.check("save: checkpoint at 8 s", rec.saves() == 8)
 	t.root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	t.check("save: window close request saves", rec.saves() == 9)
 	rec.order.clear()
 	U.tap_key(KEY_ESCAPE)
-	t.check("save: Esc saves, then asks to go back", rec.order == ["save", "back"], str(rec.order))
+	t.check("save: Esc pauses (which saves) and asks to confirm", rec.order == ["save"] and s.paused
+		and screen.confirm.is_open(), str(rec.order))
+	U.tap_key(KEY_RIGHT)
+	U.tap_key(KEY_ENTER)
+	t.check("save: Leave saves, then asks to go back", rec.order == ["save", "save", "back"], str(rec.order))
 	s.set_paused(true)
 	rec.order.clear()
 	s.set_paused(false)
@@ -641,6 +647,56 @@ func _test_bind_before_ready(t: TestRunner) -> void:
 	t.check("early bind: applied on _ready", screen.state == g and screen.board.state == g and screen.pad.state == g
 		and screen.time_label.text == "00:00" and screen.title_label.text.begins_with("Medium"))
 	await _free(t, screen)
+
+
+## Back while timing: pause first, then the in-scene confirmation.
+func _test_back_confirm(t: TestRunner) -> void:
+	var screen: GameScreen = await _spawn(t)
+	var s: GameState = screen.state
+	var rec := Recorder.new(screen)
+	t.check("back: Back button never takes focus, enabled", screen.back_button.focus_mode == Control.FOCUS_NONE
+		and not screen.back_button.disabled)
+	_play(screen, 1.5)
+	U.click_control(t, screen.back_button)
+	t.check("back: paused (board hidden, saved) before the dialog shows", s.paused and screen.pause_overlay.visible
+		and screen.confirm.is_open() and rec.order == ["save"] and is_equal_approx(rec.saved_elapsed[0], 1.5))
+	t.check("back: Stay is selected by default", screen.confirm.selected == 0
+		and screen.confirm.cancel_button.text == "Stay" and screen.confirm.confirm_button.text == "Leave")
+	var panel: Rect2 = screen.confirm.get_global_rect()
+	t.check("back: the dialog covers the whole screen, drawn last", panel.encloses(screen.get_global_rect())
+		and screen.confirm.get_index() == screen.get_child_count() - 1, "%s %s %d/%d" % [panel, screen.get_global_rect(), screen.confirm.get_index(), screen.get_child_count()])
+	U.click_control(t, screen.pad.buttons[0])
+	U.click_control(t, screen.pause_button)
+	t.check("back: clicks behind the dialog do nothing", s.paused and screen.confirm.is_open() and s.highlight == 0, "%s %s %d" % [s.paused, screen.confirm.is_open(), s.highlight])
+	U.tap_key(KEY_ENTER)
+	t.check("back: Enter takes the default (Stay), which resumes", not s.paused and not screen.confirm.is_open()
+		and not rec.order.has("back"))
+	# Back while already paused: Stay keeps it paused.
+	U.tap_key(KEY_P)
+	U.click_control(t, screen.back_button)
+	U.click_control(t, screen.confirm.cancel_button)
+	t.check("back: Stay after a manual pause stays paused", s.paused and not screen.confirm.is_open(), "%s %s" % [s.paused, screen.confirm.is_open()])
+	U.tap_key(KEY_ESCAPE)
+	t.check("back: Esc while paused still does nothing", s.paused and not screen.confirm.is_open())
+	U.click_control(t, screen.back_button)
+	U.tap_key(KEY_TAB)
+	U.tap_key(KEY_SPACE)
+	t.check("back: Tab + Space chooses Leave (save, then back)", rec.order.slice(-2) == ["save", "back"]
+		and not screen.confirm.is_open(), str(rec.order))
+	# Rebinding closes an open dialog.
+	screen.request_back()
+	screen.bind(U.fixed_game())
+	t.check("back: rebinding closes the dialog", not screen.confirm.is_open())
+	screen.bind(null)
+	t.check("back: no game -> Back disabled", screen.back_button.disabled)
+	await _free(t, screen)
+
+	var g: GameState = _solved_game()
+	var review: GameScreen = await _spawn(t, g, GameScreen.Mode.REVIEW)
+	var rrec := Recorder.new(review)
+	U.click_control(t, review.back_button)
+	t.check("back: review leaves at once, no dialog, no save", rrec.order == ["back"] and not review.confirm.is_open())
+	await _free(t, review)
 
 
 ## Every palette colour is set, and the pause cover is fully opaque.

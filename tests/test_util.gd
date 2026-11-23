@@ -208,3 +208,79 @@ static func click(tree: SceneTree, canvas_pos: Vector2) -> void:
 ## Click the centre of `control`.
 static func click_control(tree: SceneTree, control: Control) -> void:
 	click(tree, control.get_global_rect().get_center())
+
+
+## Type `text` through Input, one key press and release per character (with
+## its unicode, as a keyboard would send; digits and letters get their
+## keycodes too).
+static func type_text(text: String) -> void:
+	for ch: String in text:
+		var code: Key = KEY_NONE
+		var upper: String = ch.to_upper()
+		if (upper >= "A" and upper <= "Z") or (ch >= "0" and ch <= "9"):
+			code = upper.unicode_at(0) as Key
+		for pressed: bool in [true, false]:
+			var event := InputEventKey.new()
+			event.keycode = code
+			event.physical_keycode = code
+			event.unicode = ch.unicode_at(0) if pressed else 0
+			event.pressed = pressed
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+
+
+# --- Files -----------------------------------------------------------------------
+
+## Root of every test's files (removed when a suite finishes).
+const TEMP_ROOT: String = "user://test_tmp"
+
+
+## A fresh, empty directory TEMP_ROOT/<name> for file tests.
+static func temp_dir(dir_name: String) -> String:
+	var dir: String = TEMP_ROOT.path_join(dir_name)
+	remove_tree(dir)
+	DirAccess.make_dir_recursive_absolute(dir)
+	return dir
+
+
+## Delete `path` and everything under it (no-op if missing).
+static func remove_tree(path: String) -> void:
+	if not DirAccess.dir_exists_absolute(path):
+		return
+	for f in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(f))
+	for d in DirAccess.get_directories_at(path):
+		remove_tree(path.path_join(d))
+	DirAccess.remove_absolute(path)
+
+
+static func write_text(path: String, text: String) -> void:
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
+static func read_text(path: String) -> String:
+	return FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+
+
+## A fixed puzzle as the daily for `date` / `difficulty` (graded as asked), for
+## a fast stand-in generator.
+static func daily_puzzle(date: String, difficulty: int) -> Puzzle:
+	var p: Puzzle = fixed_puzzle()
+	p.date = date
+	p.difficulty = difficulty
+	p.grade = difficulty
+	p.seed_value = Daily.seed_for(date, difficulty)
+	return p
+
+
+## A game of daily_puzzle() with every open cell filled correctly (complete).
+static func solved_daily(date: String, difficulty: int, extra_seconds: float = 100.0) -> GameState:
+	var g := GameState.new(daily_puzzle(date, difficulty))
+	g.add_elapsed(extra_seconds)
+	for i in SudokuGrid.SIZE:
+		if not g.is_locked(i) and g.entries[i] != g.puzzle.solution[i]:
+			g.click_cell(i)
+			g.press_digit(g.puzzle.solution[i])
+	return g

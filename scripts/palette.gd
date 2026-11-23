@@ -60,6 +60,18 @@ var panel_shadow: Color
 ## Peak tint of the completion wave.
 var tint_celebrate: Color
 
+# Title, results, leaderboard (Stage 4).
+## "In progress" on a title card, links and the selected tab.
+var accent: Color
+## Text on an "active" (button_bg_active) button, tab or card.
+var text_on_active: Color
+## Translucent cover behind the Back confirmation.
+var overlay_dim: Color
+## Every other leaderboard row.
+var row_alt: Color
+## The leaderboard row of the result just saved.
+var row_highlight: Color
+
 
 ## The clean light theme (the default).
 static func light() -> Palette:
@@ -103,4 +115,10 @@ static func light() -> Palette:
 	p.panel_border = Color("#d3d9e4")
 	p.panel_shadow = Color(0.12, 0.15, 0.2, 0.18)
 	p.tint_celebrate = Color("#bfe8d2")
+
+	p.accent = Color("#1d4ed8")
+	p.text_on_active = Color("#ffffff")
+	p.overlay_dim = Color(0.12, 0.15, 0.2, 0.45)
+	p.row_alt = Color("#f5f7fb")
+	p.row_highlight = Color("#fff1c2")
 	return p

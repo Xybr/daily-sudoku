@@ -34,6 +34,13 @@ extends Control
 ## swallowed and does nothing, so nothing can act on, or reveal, the hidden
 ## board.
 ##
+## Back (Esc with nothing selected, or the Back button): while the game is
+## being timed (PLAY, not complete) it first pauses (which saves and hides the
+## board), then opens an in-scene ConfirmPanel ("Leave puzzle?", Stay
+## selected by default). Stay resumes, unless the game was already paused
+## before Back; Leave saves and emits back_requested. While the panel is
+## open it takes every key. A solved game (PLAY) or REVIEW goes back at once.
+##
 ## Saving: save_requested is the single save hook (PLAY only). It fires after
 ## every move (move_made; the completing move's move_made comes after
 ## completed, so it also covers completion), on pause, before back_requested,
@@ -46,7 +53,7 @@ extends Control
 ## Pause button / review line, mistakes and hints), the pad, and the Actions
 ## row (Hint, Erase, Undo, one pad column each).
 
-## Esc with nothing selected (and not paused). Stage 4: back to title.
+## Leave for the title (after the confirmation while timing; see "Back").
 signal back_requested
 ## Continue on the Solved panel (PLAY only). Stage 4 opens the results screen.
 signal continue_requested
@@ -56,7 +63,7 @@ signal save_requested
 enum Mode { PLAY, REVIEW }
 
 ## A periodic save every this many seconds of play.
-const CHECKPOINT_SECONDS: int = 10
+const CHECKPOINT_SECONDS: int = 2
 
 var state: GameState
 var mode: Mode = Mode.PLAY
@@ -78,6 +85,10 @@ var _checkpoint: int = 0
 var _celebration: Tween
 ## bind() arguments received before _ready, applied there.
 var _pending_bind: Array = []
+## Back paused the game to show the confirmation (so Stay resumes it).
+var _paused_for_confirm: bool = false
+## The Back confirmation (created in _ready, drawn above everything).
+var confirm: ConfirmPanel
 
 @onready var background: ColorRect = %Background
 @onready var board: BoardView = %Board
@@ -96,12 +107,13 @@ var _pending_bind: Array = []
 @onready var review_label: Label = %ReviewLabel
 @onready var mistakes_label: Label = %MistakesLabel
 @onready var hints_label: Label = %HintsLabel
+@onready var back_button: Button = %BackButton
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
-	for b: Button in [hint_button, erase_button, undo_button, pause_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
 	for b: Button in [hint_button, erase_button, undo_button]:
@@ -123,6 +135,12 @@ func _ready() -> void:
 	pause_button.pressed.connect(_on_pause_pressed)
 	pause_overlay.resume_requested.connect(_on_resume_pressed)
 	solved_panel.continue_requested.connect(_on_continue_pressed)
+	back_button.pressed.connect(request_back)
+	confirm = ConfirmPanel.new()
+	confirm.name = "BackConfirm"
+	add_child(confirm)
+	confirm.cancelled.connect(_on_confirm_stay)
+	confirm.confirmed.connect(_on_confirm_leave)
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
 	if _pending_bind.is_empty():
@@ -137,7 +155,7 @@ func _ready() -> void:
 func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	background.color = p.background
-	for b: Button in [hint_button, erase_button, undo_button, pause_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		UiTheme.style_button(b)
 	title_label.add_theme_color_override(&"font_color", p.text)
 	time_label.add_theme_color_override(&"font_color", p.text)
@@ -156,6 +174,10 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 	if not is_node_ready():
 		_pending_bind = [game, p_mode, start_paused]
 		return
+	# Charge the outgoing game up to now before its clock is replaced.
+	_close_interval()
+	confirm.visible = false
+	_paused_for_confirm = false
 	if state != null:
 		for pair: Array in _connections():
 			var sig: Signal = pair[0]
@@ -316,6 +338,32 @@ func _on_resume_pressed() -> void:
 		state.set_paused(false)
 
 
+## Back to the title: Esc with nothing selected, or the Back button. See
+## "Back" in the class docs.
+func request_back() -> void:
+	if state == null or confirm.is_open():
+		return
+	if mode == Mode.PLAY and not state.is_complete():
+		_paused_for_confirm = not state.paused
+		state.set_paused(true)  # hides the board, stops the clock, saves
+		confirm.open("Leave puzzle?", "Your progress and time are saved.", "Stay", "Leave")
+		return
+	_request_save()
+	back_requested.emit()
+
+
+func _on_confirm_stay() -> void:
+	if _paused_for_confirm and state != null:
+		state.set_paused(false)
+	_paused_for_confirm = false
+
+
+func _on_confirm_leave() -> void:
+	_paused_for_confirm = false
+	_request_save()
+	back_requested.emit()
+
+
 func _on_continue_pressed() -> void:
 	solved_panel.visible = false
 	if mode == Mode.PLAY:
@@ -349,6 +397,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Numpad with NumLock off sends navigation keys (KEY_HOME, KEY_END, ...) on
 ## most platforms, not KEY_KP_*; those are not game keys.
 func handle_key(key: InputEventKey) -> bool:
+	if confirm.is_open():
+		return confirm.handle_key(key)
 	if mode == Mode.REVIEW:
 		return _handle_review_key(key)
 	var code: Key = key.keycode
@@ -378,7 +428,7 @@ func handle_key(key: InputEventKey) -> bool:
 		return true
 	if key.echo:
 		return false
-	var digit: int = _key_digit(key)
+	var digit: int = KeyInput.digit(key)
 	if digit > 0:
 		state.press_digit(digit)
 		return true
@@ -389,8 +439,7 @@ func handle_key(key: InputEventKey) -> bool:
 		if state.selected != GameState.NO_CELL:
 			state.deselect()
 		else:
-			_request_save()
-			back_requested.emit()
+			request_back()
 		return true
 	return false
 
@@ -399,29 +448,14 @@ func handle_key(key: InputEventKey) -> bool:
 func _handle_review_key(key: InputEventKey) -> bool:
 	if key.echo or key.ctrl_pressed or key.meta_pressed or key.alt_pressed:
 		return false
-	var digit: int = _key_digit(key)
+	var digit: int = KeyInput.digit(key)
 	if digit > 0:
 		state.toggle_highlight(digit)
 		return true
 	if key.keycode == KEY_ESCAPE:
-		back_requested.emit()
+		request_back()
 		return true
 	return false
-
-
-## 0-9 for a digit key (logical, else physical top row), else -1.
-static func _key_digit(key: InputEventKey) -> int:
-	var digit: int = _digit(key.keycode)
-	return digit if digit >= 0 else _digit(key.physical_keycode)
-
-
-## 0-9 for a top-row or numpad digit key, else -1.
-static func _digit(code: Key) -> int:
-	if code >= KEY_0 and code <= KEY_9:
-		return code - KEY_0
-	if code >= KEY_KP_0 and code <= KEY_KP_9:
-		return code - KEY_KP_0
-	return -1
 
 
 ## (col, row) step for an arrow or WASD key, else ZERO.
@@ -462,6 +496,7 @@ func _refresh_hud() -> void:
 	pause_button.disabled = not (play and state.can_pause())
 	pause_button.text = "Resume" if state.paused else "Pause"
 	pause_overlay.visible = play and state.paused
+	back_button.disabled = false
 	mistakes_label.text = "Mistakes: %d" % state.mistakes
 	hints_label.text = "Hints: %d" % state.hints()
 	_refresh_time()
@@ -472,7 +507,7 @@ func _refresh_hud_empty() -> void:
 	time_row.visible = true
 	actions.visible = true
 	review_label.visible = false
-	for b: Button in [hint_button, erase_button, undo_button, pause_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.disabled = true
 	pause_button.text = "Pause"
 	pause_overlay.visible = false

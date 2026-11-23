@@ -260,7 +260,15 @@ func _test_escape(t: TestRunner) -> void:
 	U.tap_key(KEY_ESCAPE)
 	t.check("key: Esc deselects", s.selected == -1 and backs[0] == 0)
 	U.tap_key(KEY_ESCAPE)
-	t.check("key: Esc with nothing selected requests back", backs[0] == 1 and s.selected == -1)
+	t.check("key: Esc with nothing selected asks to confirm (pauses first)", backs[0] == 0
+		and screen.confirm.is_open() and s.paused and s.selected == -1)
+	U.tap_key(KEY_ESCAPE)
+	t.check("key: Esc in the confirmation stays (and resumes)", backs[0] == 0 and not screen.confirm.is_open()
+		and not s.paused)
+	U.tap_key(KEY_ESCAPE)
+	U.tap_key(KEY_RIGHT)
+	U.tap_key(KEY_ENTER)
+	t.check("key: Right + Enter in the confirmation leaves", backs[0] == 1 and not screen.confirm.is_open())
 	await _free(t, screen)
 
 
