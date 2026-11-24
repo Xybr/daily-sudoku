@@ -79,9 +79,22 @@ enum DateStyle { DAY_FIRST, MONTH_FIRST }
 ## others that follow US usage).
 const MONTH_FIRST_REGIONS: PackedStringArray = ["US", "AS", "GU", "MP", "PR", "UM", "VI", "PH", "FM", "MH", "PW"]
 
-## The style used by every date shown in the game. Chosen from the OS locale
-## at startup; tests may set it directly.
-static var date_style: DateStyle = style_for_locale(OS.get_locale())
+## Environment variable holding the device region (e.g. "US"), set at startup by
+## the iOS region plugin (ios/plugins/region). On iOS, OS.get_locale() is the
+## preferred *language* ("en", "en_GB"), which says nothing about the region.
+const REGION_ENV := "DAILY_SUDOKU_REGION"
+
+## The style used by every date shown in the game. Chosen from the device
+## region (iOS plugin) or the OS locale at startup; tests may set it directly.
+static var date_style: DateStyle = style_for(OS.get_environment(REGION_ENV), OS.get_locale())
+
+
+## The style for a device region code ("US", "GB"; may be empty) and an OS
+## locale. A known region wins; with no region the locale decides.
+static func style_for(region: String, locale: String) -> DateStyle:
+	if not region.strip_edges().is_empty():
+		return DateStyle.MONTH_FIRST if MONTH_FIRST_REGIONS.has(region.strip_edges().to_upper()) else DateStyle.DAY_FIRST
+	return style_for_locale(locale)
 
 
 ## MONTH_FIRST for a locale such as "en_US", "es-US" or "en_US.UTF-8", else

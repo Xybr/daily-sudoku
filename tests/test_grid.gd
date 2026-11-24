@@ -183,6 +183,14 @@ func _test_date_styles(t: TestRunner) -> void:
 		if Daily.style_for_locale(locale) != cases[locale]:
 			wrong.append(locale)
 	t.check("dates: locale picks the style", wrong.is_empty(), ", ".join(wrong))
+	# iOS: the region plugin's region wins over the preferred language.
+	var region_cases: Array = [["US", "en_GB", us], ["US", "en", us], ["us", "fr_FR", us], [" PR ", "es", us],
+			["GB", "en_US", eu], ["CA", "en_US", eu], ["", "en_US", us], ["", "en_GB", eu], ["  ", "en", eu]]
+	var region_wrong: Array[String] = []
+	for c: Array in region_cases:
+		if Daily.style_for(c[0], c[1]) != c[2]:
+			region_wrong.append("%s/%s" % [c[0], c[1]])
+	t.check("dates: device region overrides the locale", region_wrong.is_empty(), ", ".join(region_wrong))
 
 
 func _test_fnv1a(t: TestRunner) -> void:

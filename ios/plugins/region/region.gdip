@@ -1,0 +1,17 @@
+[config]
+
+name="DailySudokuRegion"
+binary="region.xcframework"
+initialization="daily_sudoku_region_init"
+deinitialization="daily_sudoku_region_deinit"
+
+[dependencies]
+
+linked=[]
+embedded=[]
+system=["Foundation.framework"]
+capabilities=[]
+files=[]
+linker_flags=[]
+
+[plist]
