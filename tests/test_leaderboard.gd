@@ -12,6 +12,7 @@ func run(t: TestRunner) -> void:
 	dir = U.temp_dir("leaderboard")
 	_test_order(t)
 	_test_queries(t)
+	_test_streaks(t)
 	_test_from_game(t)
 	_test_persistence(t)
 	_test_bad_files(t)
@@ -79,6 +80,47 @@ func _test_queries(t: TestRunner) -> void:
 	var replay: Leaderboard.Entry = _entry("again", "2026-11-11", 1, 1, 0, 999999)
 	t.check("board: one entry per daily, whatever the finish time (no replays)", b.add(replay) == eleventh
 		and b.entries.size() == 13 and b.top(1)[0].name == "m00")
+
+
+func _streak_of(b: Leaderboard, difficulty: int, today: String) -> String:
+	var s: Leaderboard.Streak = b.streak(difficulty, today)
+	return "%d/%d" % [s.current, s.best]
+
+
+func _test_streaks(t: TestRunner) -> void:
+	var b := Leaderboard.new(dir.path_join("streaks.json"))
+	t.check("streak: an empty board has none", _streak_of(b, 0, "2026-11-23") == "0/0")
+	# Easy: Nov 1-4 (4 in a row), a gap, then Nov 21-23 (3 ending today).
+	for d: String in ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04",
+			"2026-11-21", "2026-11-22", "2026-11-23"]:
+		b.add(_entry("me", d, 0, 100))
+	t.check("streak: current run ends today, best is the longest", _streak_of(b, 0, "2026-11-23") == "3/4",
+		_streak_of(b, 0, "2026-11-23"))
+	t.check("streak: today not finished yet keeps yesterday's run", _streak_of(b, 0, "2026-11-24") == "3/4")
+	t.check("streak: a missed day ends the current run", _streak_of(b, 0, "2026-11-25") == "0/4")
+	t.check("streak: each difficulty has its own", _streak_of(b, 1, "2026-11-23") == "0/0")
+	# Medium: across a month and a year boundary, one result per day.
+	for d: String in ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]:
+		b.add(_entry("me", d, 1, 100))
+	t.check("streak: runs continue across month and year ends", _streak_of(b, 1, "2027-01-02") == "4/4")
+	# Hard: one day only, and a result dated after "today" (clock moved back).
+	b.add(_entry("me", "2026-11-23", 2, 100))
+	b.add(_entry("me", "2026-11-25", 2, 100))
+	t.check("streak: a single day is a run of 1", _streak_of(b, 2, "2026-11-23") == "1/1")
+	b.add(_entry("me", "2026-11-24", 2, 100))
+	t.check("streak: a future-dated result counts for best only", _streak_of(b, 2, "2026-11-23") == "1/3"
+		and _streak_of(b, 2, "2026-11-25") == "3/3")
+	var none := Leaderboard.Streak.new()
+	var one := Leaderboard.Streak.new()
+	one.current = 1
+	one.best = 1
+	var some := Leaderboard.Streak.new()
+	some.current = 0
+	some.best = 7
+	t.check("streak: text", LeaderboardScreen.streak_text(none) == "Streak: none yet"
+		and LeaderboardScreen.streak_text(one) == "Streak: 1 in a row  ·  Best: 1"
+		and LeaderboardScreen.streak_text(some) == "No current streak  ·  Best: 7",
+		LeaderboardScreen.streak_text(some))
 
 
 func _test_from_game(t: TestRunner) -> void:

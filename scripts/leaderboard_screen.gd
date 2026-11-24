@@ -4,7 +4,10 @@ extends Control
 ## stepping (next is disabled at today), an "All-time best" toggle, and the
 ## top Leaderboard.TOP_N for the selection (rank, name, score, time, mistakes,
 ## hints, plus the date in the all-time view). One entry can be highlighted
-## (the result just saved). An empty selection says so.
+## (the result just saved). An empty selection says so. The selected
+## difficulty's streak (Leaderboard.streak(): days in a row with a result,
+## current and best) sits after All-time on the day row in landscape, and on
+## a row of its own under it in portrait.
 ##
 ## Keys (while visible; a hint line at the bottom lists them): Esc back;
 ## Left / Right, [ / ] and Page Up / Page Down previous / next day (these
@@ -74,6 +77,8 @@ var prev_button: Button
 var next_button: Button
 var all_time_button: Button
 var date_label: Label
+## "Streak: 3 in a row  ·  Best: 7" for the selected difficulty.
+var streak_label: Label
 var empty_label: Label
 ## "Your result: #n" when the highlighted entry is below the top N.
 var footer_label: Label
@@ -92,6 +97,7 @@ var _table: PanelContainer
 var _column: VBoxContainer
 var _nav: BoxContainer
 var _nav_gap: Control
+var _streak_gap: Control
 var _tabs_row: HBoxContainer
 
 
@@ -157,6 +163,14 @@ func _ready() -> void:
 	all_time_button = _button("AllTimeButton", "All-time best", _nav)
 	all_time_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	all_time_button.pressed.connect(toggle_all_time)
+	_streak_gap = Control.new()
+	_streak_gap.custom_minimum_size.x = NAV_GAP
+	_nav.add_child(_streak_gap)
+	streak_label = Label.new()
+	streak_label.name = "StreakLabel"
+	streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	streak_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_nav.add_child(streak_label)
 
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -256,6 +270,9 @@ func _relayout() -> void:
 		b.add_theme_font_size_override(&"font_size", step_font)
 	_nav.vertical = portrait
 	_nav_gap.visible = not portrait
+	_streak_gap.visible = not portrait
+	streak_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
+	streak_label.custom_minimum_size.y = layout.target(STEP_SIZE.y)
 
 	for c in COLUMN_WIDTHS.size():
 		var w: float = PORTRAIT_COLUMN_WIDTHS[c] if portrait else COLUMN_WIDTHS[c]
@@ -335,6 +352,7 @@ func _apply_theme() -> void:
 	_background.color = p.background
 	_title.add_theme_color_override(&"font_color", p.text)
 	date_label.add_theme_color_override(&"font_color", p.text)
+	streak_label.add_theme_color_override(&"font_color", p.text)
 	empty_label.add_theme_color_override(&"font_color", p.text_muted)
 	footer_label.add_theme_color_override(&"font_color", p.text)
 	keys_label.add_theme_color_override(&"font_color", p.text_muted)
@@ -387,6 +405,17 @@ func toggle_all_time() -> void:
 	refresh()
 
 
+## "Streak: 3 in a row  ·  Best: 7"; "No current streak  ·  Best: 7" once a
+## day was missed; "Streak: none yet" before the first result. Kept short so
+## it fits on the landscape day row beside a notch.
+static func streak_text(s: Leaderboard.Streak) -> String:
+	if s.best == 0:
+		return "Streak: none yet"
+	if s.current == 0:
+		return "No current streak  ·  Best: %d" % s.best
+	return "Streak: %d in a row  ·  Best: %d" % [s.current, s.best]
+
+
 ## Index of the highlighted row on show, or -1.
 func highlighted_row() -> int:
 	return -1 if highlight == null else shown.find(highlight)
@@ -403,6 +432,7 @@ func refresh() -> void:
 		_style_toggle(tab_buttons[i], i == difficulty)
 	_style_toggle(all_time_button, all_time)
 	date_label.text = "All dates" if all_time else Daily.long_date(date)
+	streak_label.text = streak_text(board.streak(difficulty, today) if board != null else Leaderboard.Streak.new())
 	prev_button.disabled = false
 	next_button.disabled = all_time or (today != "" and date >= today)
 	var hl: int = highlighted_row()

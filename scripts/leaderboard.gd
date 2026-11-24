@@ -18,6 +18,10 @@ extends RefCounted
 ## pruned (e.g. after the OS clock was moved forward) or reset: Main also
 ## refuses to regenerate a daily that is already on the board.
 ##
+## Streaks: per difficulty, the days in a row that have a result on the
+## board (streak()). Nothing extra is stored; they are counted from the
+## entries, so they survive with the board and need no migration.
+##
 ## File format (VERSION 1): {"version": 1, "entries": [Entry.to_dict(), ...]}.
 ## Same robustness as SaveStore (JsonFile): missing -> empty; older versions
 ## migrated through MIGRATIONS; corrupt, newer or unmigratable -> backed up to
@@ -33,6 +37,15 @@ const MIGRATIONS: Dictionary = {}
 ## Upper bound for times and counts read from the file.
 const MAX_NUMBER: float = 1000000000.0
 const TOP_N: int = 10
+
+
+## Days in a row with a result, for one difficulty (see streak()).
+class Streak extends RefCounted:
+	## The run that ends today, or yesterday while today's daily is still
+	## open; 0 once a day has been missed.
+	var current: int = 0
+	## The longest run ever (at least `current`).
+	var best: int = 0
 
 
 ## One submitted result.
@@ -202,6 +215,33 @@ func top(difficulty: int, date: String = "", n: int = TOP_N) -> Array[Entry]:
 func rank_of(entry: Entry, all_time: bool) -> int:
 	var list: Array[Entry] = top(entry.difficulty, "" if all_time else entry.date, -1)
 	return list.find(entry) + 1
+
+
+## The streak for `difficulty` as of `today` ("YYYY-MM-DD"): consecutive
+## dates that have a result on the board. The current run may end today or
+## yesterday (today's daily not finished yet doesn't break it). Results dated
+## after `today` (a clock moved back) count towards `best` only.
+func streak(difficulty: int, today: String) -> Streak:
+	var out := Streak.new()
+	var days: Dictionary = {}
+	for e in entries:
+		if e.difficulty == difficulty and Daily.is_valid_date_string(e.date):
+			days[e.date] = true
+	var sorted: Array = days.keys()
+	sorted.sort()
+	var run: int = 0
+	var prev: String = ""
+	for d: String in sorted:
+		run = run + 1 if prev != "" and Daily.add_days(prev, 1) == d else 1
+		out.best = maxi(out.best, run)
+		prev = d
+	var day: String = today
+	if not days.has(day):
+		day = Daily.add_days(today, -1)
+	while day != "" and days.has(day):
+		out.current += 1
+		day = Daily.add_days(day, -1)
+	return out
 
 
 ## The ordering: score, then mistakes, then earlier finish, then name.

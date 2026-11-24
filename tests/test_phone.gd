@@ -557,6 +557,24 @@ func _test_safe_area(t: TestRunner) -> void:
 	t.check("safe area: landscape cutout inset", main.layout.insets.x > 60.0 and main.layout.insets.y == 0.0,
 		str(main.layout.insets))
 	_check_screen(t, "safe area landscape leaderboard", main.leaderboard_screen, main.layout)
+	# The longest likely streak line, with cutouts on both sides.
+	for i in 30:
+		main.leaderboard.add(_streak_entry(Daily.add_days("2026-01-01", i)))
+	for i in 12:
+		main.leaderboard.add(_streak_entry(Daily.add_days(TODAY, -i)))
+	safe_area[0] = Rect2i(100, 0, 2200, 1080)
+	main.update_layout()
+	main._open_board(0, TODAY, null)
+	await _frames(t, 2)
+	var lbs: LeaderboardScreen = main.leaderboard_screen
+	t.check("safe area: a long streak line fits beside two cutouts",
+		lbs.streak_label.text == "Streak: 12 in a row  ·  Best: 30"
+		and main.layout.content_rect(_canvas(t)).encloses(lbs.streak_label.get_global_rect()),
+		"%s in %s" % [lbs.streak_label.get_global_rect(), main.layout.content_rect(_canvas(t))])
+	_check_screen(t, "safe area landscape leaderboard with a streak", lbs, main.layout)
+	safe_area[0] = Rect2i(100, 0, 2300, 1080)
+	main.update_layout()
+	await _frames(t, 2)
 	main._open_game(g, GameScreen.Mode.PLAY)
 	await _frames(t, 2)
 	_check_screen(t, "safe area landscape game", gs, main.layout)
@@ -564,6 +582,16 @@ func _test_safe_area(t: TestRunner) -> void:
 	safe_area[0] = Rect2i()
 	t.check("safe area: none on desktop (the real seam)", main._system_safe_area() == Rect2i())
 	await _free(t, main)
+
+
+func _streak_entry(date: String) -> Leaderboard.Entry:
+	var e := Leaderboard.Entry.new()
+	e.name = "Ann"
+	e.date = date
+	e.difficulty = 0
+	e.score_s = 300
+	e.elapsed_s = 300
+	return e
 
 
 ## Key hint lines follow key_hints (phones and tablets: off), not the touch

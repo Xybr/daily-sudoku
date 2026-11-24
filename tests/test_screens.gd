@@ -278,6 +278,11 @@ func _test_full_flow(t: TestRunner) -> void:
 	t.check("flow: the new entry is highlighted", lb.highlighted_row() == 0
 		and (lb.row_cells[0][1] as Label).text == "Ann42")
 	t.check("flow: no control keeps focus after saving", _focus_owner(t) == null)
+	t.check("flow: the Medium tab shows a one-day streak", lb.streak_label.visible
+		and lb.streak_label.text == "Streak: 1 in a row  ·  Best: 1", lb.streak_label.text)
+	lb.select_difficulty(0)
+	t.check("flow: other tabs have no streak yet", lb.streak_label.text == "Streak: none yet")
+	lb.select_difficulty(1)
 	var board := Leaderboard.new(main.leaderboard_path)
 	board.load_file()
 	var st: SaveStore = _reload_store(main)
