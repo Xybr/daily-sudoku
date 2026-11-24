@@ -137,7 +137,8 @@ func _test_hud(t: TestRunner) -> void:
 		and screen.penalty_label.text == "" and screen.mistakes_label.text == "Mistakes: 0"
 		and screen.hints_label.text == "Hints: 0" and not screen.review_label.visible)
 	t.check("hud: Hint and Pause enabled, Undo / Erase disabled", not screen.hint_button.disabled
-		and not screen.pause_button.disabled and screen.pause_button.text == "Pause"
+		and not screen.pause_button.disabled and screen.pause_button.icon_kind == IconButton.Icon.PAUSE
+		and screen.pause_button.tooltip_text == "Pause" and screen.pause_button.text == ""
 		and screen.undo_button.disabled and screen.erase_button.disabled)
 	var buttons: Array[Button] = [screen.hint_button, screen.erase_button, screen.undo_button,
 		screen.pause_button, screen.pause_overlay.resume_button, screen.solved_panel.continue_button]
@@ -162,11 +163,20 @@ func _test_hud(t: TestRunner) -> void:
 	t.check("hud: h:mm:ss from one hour", screen.time_label.text == "1:02:05", screen.time_label.text)
 	var col: Rect2 = Rect2(818, 54, 324, 612)
 	var inside: bool = true
-	for c: Control in [screen.title_label, screen.time_label, screen.penalty_label, screen.pause_button,
+	for c: Control in [screen.title_label, screen.time_label, screen.penalty_label,
 			screen.mistakes_label, screen.hints_label, screen.pad, screen.hint_button, screen.undo_button]:
 		if not col.encloses(c.get_global_rect()):
 			inside = false
 	t.check("hud: everything fits in the right column", inside)
+	var title_r: Rect2 = screen.title_label.get_global_rect()
+	var back_r: Rect2 = screen.back_button.get_global_rect()
+	var pause_r: Rect2 = screen.pause_button.get_global_rect()
+	t.check("hud: Back, the title and Pause share the top row (Back left of the board, Pause right of the column)",
+		back_r.position.y == title_r.position.y and pause_r.position.y == title_r.position.y
+		and absf(back_r.get_center().y - title_r.get_center().y) <= 1.0
+		and pause_r.position.x >= col.end.x and back_r.end.x <= screen.board.get_global_rect().position.x
+		and back_r.size.x == back_r.size.y and pause_r.size.x == pause_r.size.y,
+		"back %s title %s pause %s" % [back_r, title_r, pause_r])
 	var pad_bottom: float = screen.pad.get_global_rect().end.y
 	t.check("hud: HUD sits above the pad, actions below", screen.hints_label.get_global_rect().end.y
 		<= screen.pad.get_global_rect().position.y and screen.hint_button.get_global_rect().position.y >= pad_bottom)
@@ -241,13 +251,14 @@ func _test_pause_keys(t: TestRunner) -> void:
 	var screen: GameScreen = await _spawn(t)
 	var s: GameState = screen.state
 	U.tap_key(KEY_P)
-	t.check("pause key: P pauses", s.paused and screen.pause_overlay.visible and screen.pause_button.text == "Resume")
+	t.check("pause key: P pauses, the button shows Play", s.paused and screen.pause_overlay.visible
+		and screen.pause_button.icon_kind == IconButton.Icon.PLAY and screen.pause_button.tooltip_text == "Resume")
 	U.send_key(KEY_P, true, true)
 	U.send_key(KEY_P, false)
 	t.check("pause key: held P (echo) doesn't toggle", s.paused)
 	U.tap_key(KEY_P)
 	t.check("pause key: P resumes", not s.paused and not screen.pause_overlay.visible
-		and screen.pause_button.text == "Pause")
+		and screen.pause_button.icon_kind == IconButton.Icon.PAUSE)
 	U.tap_key(KEY_SPACE)
 	t.check("pause key: Space pauses", s.paused)
 	U.tap_key(KEY_SPACE)
@@ -490,7 +501,7 @@ func _test_review(t: TestRunner) -> void:
 	t.check("review: no Solved panel, no celebration", not screen.solved_panel.visible and not screen.is_celebrating())
 	t.check("review: HUD shows Solved and the final time", screen.review_label.visible
 		and screen.review_label.text == "Solved  ·  " + TimeFormat.format_time(g.score_seconds())
-		and not screen.time_row.visible and not screen.actions.visible)
+		and not screen.time_row.visible and not screen.actions.visible and not screen.pause_button.visible)
 	t.check("review: mistakes and hints still shown", screen.mistakes_label.text == "Mistakes: 1"
 		and screen.hints_label.text == "Hints: 1")
 	_click_cell(t, screen, 0)  # given 5

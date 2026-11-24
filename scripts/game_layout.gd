@@ -6,15 +6,18 @@ extends RefCounted
 ## `frame_scale` (1 except in a landscape safe area too narrow for the
 ## design).
 ##
-## Landscape: the original 1280x720 design. Its content (Back to the right
-## column) is centred in the safe area and clamped inside it: Back top left,
-## the 612 board, and a right column with
-## the title, the HUD (time row, review line, stats), the pad and the
-## Hint / Erase / Undo row. On a touch device the buttons grow to the touch
+## Landscape: the original 1280x720 design. Its content (Back to Pause) is
+## centred in the safe area and clamped inside it: the square Back button
+## top left, the 612 board, a right column with the title, the HUD (time
+## row, review line, stats), the pad and the
+## Hint / Erase / Undo row, and the square Pause button just right of the
+## column. Back, the title and Pause share the top row (L_TOP), the title
+## centred on the buttons. On a touch device the buttons grow to the touch
 ## target (the pad moves up to make room for the taller action row) and the
 ## HUD may widen into the free space on its right.
 ##
-## Portrait: the frame is the safe area. A top bar (Back, centred title) at
+## Portrait: the frame is the safe area. A top bar (square Back, centred
+## title, square Pause) at
 ## the top; the HUD, the board at full width and the 3x3 pad with
 ## Hint / Erase / Undo as a fourth column (a wider gap before it) sit together
 ## at the bottom, near the thumb, with any spare height above them. Board
@@ -30,7 +33,6 @@ const LANDSCAPE_FRAME: Vector2 = Vector2(1280.0, 720.0)
 const L_TOP: float = 54.0
 const L_BOTTOM: float = 666.0
 const L_SIDE_X: float = 18.0
-const L_SIDE_WIDTH: float = 100.0
 const L_BOARD_X: float = 138.0
 const L_COLUMN_X: float = 818.0
 ## Space between the title and the HUD, and around the pad.
@@ -44,7 +46,6 @@ const PAD_GAP: float = 8.0
 ## Between the pad and the Hint / Erase / Undo column (a near miss on 3, 6
 ## or 9 mustn't cost a hint).
 const ACTIONS_GAP: float = 18.0
-const TOP_BUTTON_WIDTH: float = 96.0
 const PAD_ROW_MAX: float = 112.0
 ## The board leaves the pad rows at least this high when it can do so with
 ## cells still at the tap target (a wide portrait screen would otherwise
@@ -55,6 +56,8 @@ const PAD_MAX_ASPECT: float = 1.5
 var frame: Rect2
 var frame_scale: float = 1.0
 var back: Rect2
+## Pause / Resume (a square symbol button on the title row).
+var pause: Rect2
 var title: Rect2
 ## Time row, review line and stats (a VBox).
 var hud: Rect2
@@ -84,7 +87,7 @@ static func compute(full: Rect2, layout: ScreenLayout, title_h: float, hud_min: 
 static func _landscape(area: Rect2, layout: ScreenLayout, title_h: float, hud_min: Vector2) -> GameLayout:
 	var g := GameLayout.new()
 	var side_h: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
-	g.back = Rect2(L_SIDE_X, L_TOP, L_SIDE_WIDTH, side_h)
+	g.back = Rect2(L_SIDE_X, L_TOP, side_h, side_h)
 	g.board = Rect2(L_BOARD_X, L_TOP, UiTheme.BOARD_SIZE, UiTheme.BOARD_SIZE)
 	var column_w: float = UiTheme.PAD_BUTTON_SIZE * 3.0 + UiTheme.PAD_GAP * 2.0
 	var actions_h: float = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
@@ -93,15 +96,17 @@ static func _landscape(area: Rect2, layout: ScreenLayout, title_h: float, hud_mi
 	g.pad_button = Vector2(UiTheme.PAD_BUTTON_SIZE, UiTheme.PAD_BUTTON_SIZE)
 	g.pad_gap = UiTheme.PAD_GAP
 	g.pad = Rect2(L_COLUMN_X, g.actions.position.y - L_COLUMN_GAP - column_w, column_w, column_w)
-	g.title = Rect2(L_COLUMN_X, L_TOP, column_w, title_h)
-	var hud_y: float = L_TOP + title_h + L_TITLE_GAP
+	var row_h: float = maxf(title_h, side_h)
+	g.title = Rect2(L_COLUMN_X, L_TOP, column_w, row_h)
+	g.pause = Rect2(L_COLUMN_X + column_w + L_COLUMN_GAP, L_TOP, side_h, side_h)
+	var hud_y: float = L_TOP + row_h + L_TITLE_GAP
 	g.hud = Rect2(L_COLUMN_X, hud_y, maxf(column_w, hud_min.x), g.pad.position.y - L_COLUMN_GAP - hud_y)
 
 	# Centre the content (Back .. the right column) in the safe area, then
 	# keep it inside; shrink it only if it can't fit at all.
 	# Content spans x L_SIDE_X .. `right` and y L_TOP .. L_BOTTOM; keep it
 	# L_SIDE_X from the safe area's sides (and its top and bottom).
-	var right: float = maxf(g.pad.end.x, g.hud.end.x)
+	var right: float = maxf(maxf(g.pad.end.x, g.hud.end.x), g.pause.end.x)
 	var content_w: float = right - L_SIDE_X
 	var content_h: float = L_BOTTOM - L_TOP
 	g.frame_scale = minf(1.0, minf((area.size.x - L_SIDE_X * 2.0) / content_w,
@@ -122,9 +127,9 @@ static func _portrait(area: Rect2, layout: ScreenLayout, hud_h: float, with_acti
 	var x0: float = MARGIN
 	var y: float = MARGIN
 	var bar_h: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
-	var top_w: float = layout.target(TOP_BUTTON_WIDTH)
-	g.back = Rect2(x0, y, top_w, bar_h)
-	g.title = Rect2(x0 + top_w + GAP, y, w - (top_w + GAP) * 2.0, bar_h)
+	g.back = Rect2(x0, y, bar_h, bar_h)
+	g.pause = Rect2(x0 + w - bar_h, y, bar_h, bar_h)
+	g.title = Rect2(x0 + bar_h + GAP, y, w - (bar_h + GAP) * 2.0, bar_h)
 	y += bar_h + GAP
 
 	# Below the top bar: HUD, board, pad. Board cells keep the tap target
@@ -161,6 +166,6 @@ static func _portrait(area: Rect2, layout: ScreenLayout, hud_h: float, with_acti
 ## Every rect that holds a control, by name (for tests and checks).
 func parts() -> Dictionary:
 	return {
-		"back": back, "title": title, "hud": hud, "board": board, "pad": pad,
+		"back": back, "pause": pause, "title": title, "hud": hud, "board": board, "pad": pad,
 		"actions": actions,
 	}

@@ -58,8 +58,6 @@ const PORTRAIT_TIME_FONT_SIZE: int = 44
 const PORTRAIT_REVIEW_FONT_SIZE: int = 30
 ## Pause button in the HUD's time row (one pad column wide).
 const HUD_BUTTON_SIZE: Vector2 = Vector2(100.0, 52.0)
-## The Pause / Resume button in portrait and on touch devices.
-const TOUCH_PAUSE_WIDTH: float = 116.0
 const PAUSE_TITLE_FONT_SIZE: int = 44
 const PAUSE_NOTE_FONT_SIZE: int = 18
 const PANEL_WIDTH: float = 380.0

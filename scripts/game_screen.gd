@@ -52,13 +52,16 @@ extends Control
 ## Layout: apply_layout() takes the ScreenLayout (orientation, touch, safe
 ## area) and GameLayout places the parts inside the Frame, again whenever the
 ## screen is resized. Landscape is the 1280x720 design centred in the safe
-## area: Back top left, BoardArea (612 px square
-## at x 138) holding the board, PauseOverlay (full rect) and the Solved panel
-## (centred); a right column at x 818, 324 px wide: the title, the HUD box
-## (time + penalty + Pause button / review line, mistakes and hints), the
-## pad, and the Actions row (Hint, Erase, Undo, one pad column each). Portrait:
-## a top bar (Back, centred title), the HUD, the board at full width, and the
-## pad with Hint / Erase / Undo as a column beside it. Relayouts never touch
+## area: the "<" Back button top left, BoardArea (612 px square at x 138)
+## holding the board, PauseOverlay (full rect) and the Solved panel (centred);
+## a right column at x 818, 324 px wide: the title, the HUD box (time +
+## penalty / review line, mistakes and hints), the pad, and the Actions row
+## (Hint, Erase, Undo, one pad column each); the Pause / Play button just
+## right of the column. Back, the title and Pause share the top row.
+## Portrait: a top bar (Back, centred title, Pause / Play), the HUD, the board
+## at full width, and the pad with Hint / Erase / Undo as a column beside it.
+## Back and Pause are IconButtons (drawn symbols); Pause shows two bars while
+## the clock runs and a play triangle while paused, and is hidden in REVIEW. Relayouts never touch
 ## the game, its selection or its clock.
 ##
 ## Phones: go_back() is the Android back button (Main routes it): the Back
@@ -120,7 +123,7 @@ var placed: GameLayout
 @onready var hint_button: Button = %HintButton
 @onready var erase_button: Button = %EraseButton
 @onready var undo_button: Button = %UndoButton
-@onready var pause_button: Button = %PauseButton
+@onready var pause_button: IconButton = %PauseButton
 @onready var title_label: Label = %TitleLabel
 @onready var time_row: HBoxContainer = %TimeRow
 @onready var time_label: Label = %TimeLabel
@@ -128,7 +131,7 @@ var placed: GameLayout
 @onready var review_label: Label = %ReviewLabel
 @onready var mistakes_label: Label = %MistakesLabel
 @onready var hints_label: Label = %HintsLabel
-@onready var back_button: Button = %BackButton
+@onready var back_button: IconButton = %BackButton
 
 
 func _ready() -> void:
@@ -194,9 +197,6 @@ func _relayout() -> void:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 	for b: Button in [hint_button, erase_button, undo_button]:
 		b.custom_minimum_size.y = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
-	# Pause / Resume gets a little wider on phones (both words fit with room).
-	var pause_w: float = UiTheme.TOUCH_PAUSE_WIDTH if portrait or layout.touch else UiTheme.HUD_BUTTON_SIZE.x
-	pause_button.custom_minimum_size = layout.target_size(Vector2(pause_w, UiTheme.HUD_BUTTON_SIZE.y))
 	title_label.add_theme_font_size_override(&"font_size",
 		layout.font(UiTheme.PORTRAIT_TITLE_FONT_SIZE if portrait else UiTheme.TITLE_FONT_SIZE))
 	time_label.add_theme_font_size_override(&"font_size",
@@ -207,7 +207,7 @@ func _relayout() -> void:
 	for l: Label in [mistakes_label, hints_label]:
 		l.add_theme_font_size_override(&"font_size", layout.font(UiTheme.HUD_FONT_SIZE))
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if portrait else HORIZONTAL_ALIGNMENT_LEFT
-	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER if portrait else VERTICAL_ALIGNMENT_TOP
+	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if portrait \
 			else TextServer.OVERRUN_NO_TRIMMING
 
@@ -218,6 +218,7 @@ func _relayout() -> void:
 	_place(frame, g.frame)
 	frame.scale = Vector2.ONE * g.frame_scale
 	_place(back_button, g.back)
+	_place(pause_button, g.pause)
 	_place(title_label, g.title)
 	_place(hud, g.hud)
 	_place(board_area, g.board)
@@ -606,8 +607,12 @@ func _refresh_hud() -> void:
 	hint_button.disabled = not (play and state.can_hint())
 	erase_button.disabled = not (play and state.can_erase())
 	undo_button.disabled = not (play and state.can_undo())
+	pause_button.visible = play
 	pause_button.disabled = not (play and state.can_pause())
-	pause_button.text = "Resume" if state.paused else "Pause"
+	if state.paused:
+		pause_button.set_symbol(IconButton.Icon.PLAY, "Resume")
+	else:
+		pause_button.set_symbol(IconButton.Icon.PAUSE, "Pause")
 	pause_overlay.visible = play and state.paused
 	back_button.disabled = false
 	mistakes_label.text = "Mistakes: %d" % state.mistakes
@@ -623,7 +628,8 @@ func _refresh_hud_empty() -> void:
 	_relayout()
 	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.disabled = true
-	pause_button.text = "Pause"
+	pause_button.visible = true
+	pause_button.set_symbol(IconButton.Icon.PAUSE, "Pause")
 	pause_overlay.visible = false
 	time_label.text = ""
 	penalty_label.text = ""

@@ -294,10 +294,10 @@ func _test_game_geometry(t: TestRunner) -> void:
 	var hud := Vector2(324.0, 98.0)
 	var desk: GameLayout = GameLayout.compute(Rect2(0, 0, 1280, 720), ScreenLayout.new(), 39.0, hud)
 	t.check("geometry: desktop landscape is the Stage 5 design", desk.frame == Rect2(0, 0, 1280, 720)
-		and desk.back == Rect2(18, 54, 100, 52)
+		and desk.back == Rect2(18, 54, 52, 52) and desk.pause == Rect2(1154, 54, 52, 52)
 		and desk.board == Rect2(138, 54, 612, 612) and desk.pad == Rect2(818, 274, 324, 324)
-		and desk.actions == Rect2(818, 610, 324, 56) and desk.title == Rect2(818, 54, 324, 39)
-		and desk.hud.position == Vector2(818, 99) and not desk.actions_vertical and desk.frame_scale == 1.0)
+		and desk.actions == Rect2(818, 610, 324, 56) and desk.title == Rect2(818, 54, 324, 52)
+		and desk.hud.position == Vector2(818, 112) and not desk.actions_vertical and desk.frame_scale == 1.0)
 	var wide: GameLayout = GameLayout.compute(Rect2(0, 0, 1600, 720), ScreenLayout.new(), 39.0, hud)
 	t.check("geometry: a wider canvas centres the frame", wide.frame.position == Vector2(160, 0))
 	var touch_hud: GameLayout = GameLayout.compute(Rect2(0, 0, 1600, 720),
@@ -308,13 +308,13 @@ func _test_game_geometry(t: TestRunner) -> void:
 	var cut := ScreenLayout.new(ScreenLayout.Mode.LANDSCAPE, true, Vector4(90, 0, 0, 0))
 	var cg: GameLayout = GameLayout.compute(Rect2(0, 0, 1280, 720), cut, 39.0, Vector2(340.0, 98.0))
 	var content := Rect2(cg.frame.position + cg.back.position * cg.frame_scale,
-		(Vector2(maxf(cg.hud.end.x, cg.pad.end.x), cg.actions.end.y) - cg.back.position) * cg.frame_scale)
+		(Vector2(maxf(maxf(cg.hud.end.x, cg.pad.end.x), cg.pause.end.x), cg.actions.end.y) - cg.back.position) * cg.frame_scale)
 	t.check("geometry: landscape content is clamped inside a cut-out safe area",
 		Rect2(90, 0, 1190, 720).encloses(content) and cg.frame_scale <= 1.0, "%s scale %f" % [content, cg.frame_scale])
 	var narrow := ScreenLayout.new(ScreenLayout.Mode.LANDSCAPE, true, Vector4(200, 0, 0, 0))
 	var ng: GameLayout = GameLayout.compute(Rect2(0, 0, 1280, 720), narrow, 39.0, Vector2(340.0, 98.0))
 	var ncontent := Rect2(ng.frame.position + ng.back.position * ng.frame_scale,
-		(Vector2(maxf(ng.hud.end.x, ng.pad.end.x), ng.actions.end.y) - ng.back.position) * ng.frame_scale)
+		(Vector2(maxf(maxf(ng.hud.end.x, ng.pad.end.x), ng.pause.end.x), ng.actions.end.y) - ng.back.position) * ng.frame_scale)
 	t.check("geometry: a safe area too narrow for the design scales the frame down",
 		ng.frame_scale < 1.0 and Rect2(200, 0, 1080, 720).encloses(ncontent), "%s scale %f" % [ncontent, ng.frame_scale])
 	# Portrait: phones, a tall desktop window, a wide portrait (tablet) and a
@@ -343,6 +343,10 @@ func _test_game_geometry(t: TestRunner) -> void:
 		t.check(tag + ": pad buttons are tap targets, never wider than 1.5x their height",
 			g.pad_button.x >= 56.0 and g.pad_button.y >= 56.0 and g.back.size.y >= 56.0
 			and g.pad_button.x <= g.pad_button.y * GameLayout.PAD_MAX_ASPECT + 0.5, str(g.pad_button))
+		t.check(tag + ": top bar is square Back, centred title, square Pause on one row",
+			g.back.size.x == g.back.size.y and g.pause.size == g.back.size and g.pause.position.y == g.back.position.y
+			and g.title.position.y == g.back.position.y and g.pause.end.x == g.frame.size.x - GameLayout.MARGIN
+			and absf(g.title.get_center().x - g.frame.size.x * 0.5) <= 1.0)
 		var block := g.pad.merge(g.actions)
 		t.check(tag + ": the pad block is centred under the board, with a wider gap before the actions",
 			absf(block.get_center().x - g.board.get_center().x) <= 1.0
