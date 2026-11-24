@@ -7,14 +7,14 @@ extends RefCounted
 ## design).
 ##
 ## Landscape: the original 1280x720 design. Its content (Back to the right
-## column) is centred in the safe area and clamped inside it: Back top left
-## and the theme button bottom left, the 612 board, and a right column with
+## column) is centred in the safe area and clamped inside it: Back top left,
+## the 612 board, and a right column with
 ## the title, the HUD (time row, review line, stats), the pad and the
 ## Hint / Erase / Undo row. On a touch device the buttons grow to the touch
 ## target (the pad moves up to make room for the taller action row) and the
 ## HUD may widen into the free space on its right.
 ##
-## Portrait: the frame is the safe area. A top bar (Back, title, theme) at
+## Portrait: the frame is the safe area. A top bar (Back, centred title) at
 ## the top; the HUD, the board at full width and the 3x3 pad with
 ## Hint / Erase / Undo as a fourth column (a wider gap before it) sit together
 ## at the bottom, near the thumb, with any spare height above them. Board
@@ -55,7 +55,6 @@ const PAD_MAX_ASPECT: float = 1.5
 var frame: Rect2
 var frame_scale: float = 1.0
 var back: Rect2
-var theme: Rect2
 var title: Rect2
 ## Time row, review line and stats (a VBox).
 var hud: Rect2
@@ -86,7 +85,6 @@ static func _landscape(area: Rect2, layout: ScreenLayout, title_h: float, hud_mi
 	var g := GameLayout.new()
 	var side_h: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
 	g.back = Rect2(L_SIDE_X, L_TOP, L_SIDE_WIDTH, side_h)
-	g.theme = Rect2(L_SIDE_X, L_BOTTOM - side_h, L_SIDE_WIDTH, side_h)
 	g.board = Rect2(L_BOARD_X, L_TOP, UiTheme.BOARD_SIZE, UiTheme.BOARD_SIZE)
 	var column_w: float = UiTheme.PAD_BUTTON_SIZE * 3.0 + UiTheme.PAD_GAP * 2.0
 	var actions_h: float = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
@@ -126,7 +124,6 @@ static func _portrait(area: Rect2, layout: ScreenLayout, hud_h: float, with_acti
 	var bar_h: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
 	var top_w: float = layout.target(TOP_BUTTON_WIDTH)
 	g.back = Rect2(x0, y, top_w, bar_h)
-	g.theme = Rect2(x0 + w - top_w, y, top_w, bar_h)
 	g.title = Rect2(x0 + top_w + GAP, y, w - (top_w + GAP) * 2.0, bar_h)
 	y += bar_h + GAP
 
@@ -164,6 +161,6 @@ static func _portrait(area: Rect2, layout: ScreenLayout, hud_h: float, with_acti
 ## Every rect that holds a control, by name (for tests and checks).
 func parts() -> Dictionary:
 	return {
-		"back": back, "theme": theme, "title": title, "hud": hud, "board": board, "pad": pad,
+		"back": back, "title": title, "hud": hud, "board": board, "pad": pad,
 		"actions": actions,
 	}

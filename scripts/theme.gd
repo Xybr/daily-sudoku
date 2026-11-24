@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Views apply colours in an _apply_theme() that runs from _ready and again on
 ## UiTheme.notifier.palette_changed; call UiTheme.set_palette() to switch
-## (Main does, for the dark-mode setting). Main thread only.
+## (Main does, following the OS light / dark mode). Main thread only.
 
 ## Holder for the palette_changed signal (static classes can't have signals).
 class Notifier extends RefCounted:

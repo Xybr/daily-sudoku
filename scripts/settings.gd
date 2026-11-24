@@ -3,10 +3,12 @@ extends RefCounted
 ## Player settings in their own file (user://settings.json by default; the
 ## path is injectable for tests), separate from the save, so a corrupt
 ## save.json can never reset them. Main loads them before any screen is
-## created, so the first frame already uses the saved theme.
+## created.
 ##
 ## File format (VERSION 1):
-##   {"version": 1, "player_name": "Ann", "dark_mode": false}
+##   {"version": 1, "player_name": "Ann"}
+## Files from before the theme followed the OS also hold "dark_mode"; it is
+## ignored, and dropped on the next save.
 ##
 ## Loading is forgiving (JsonFile): a missing file is a first run; a corrupt,
 ## newer or unmigratable file is kept as settings.json.bad and the defaults
@@ -31,7 +33,6 @@ var load_status: JsonFile.Status = JsonFile.Status.MISSING
 var read_only: bool = false
 ## The name last used on the results screen ("" until the first submit).
 var player_name: String = ""
-var dark_mode: bool = false
 
 
 func _init(p_path: String = DEFAULT_PATH) -> void:
@@ -41,7 +42,6 @@ func _init(p_path: String = DEFAULT_PATH) -> void:
 ## Replace the values with the file's (defaults if it is missing or bad).
 func load_file() -> void:
 	player_name = ""
-	dark_mode = false
 	var res: JsonFile.Result = JsonFile.read(path, VERSION, MIGRATIONS)
 	load_status = res.status
 	read_only = res.status == JsonFile.Status.UNREADABLE
@@ -50,9 +50,6 @@ func load_file() -> void:
 	var n: Variant = res.data.get("player_name")
 	if typeof(n) == TYPE_STRING:
 		player_name = SaveStore.clean_name(n, "")
-	var dark: Variant = res.data.get("dark_mode")
-	if typeof(dark) == TYPE_BOOL:
-		dark_mode = dark
 
 
 ## Write the settings (atomically, see JsonFile). Returns success.
@@ -62,10 +59,4 @@ func save_file() -> bool:
 	return JsonFile.write(path, {
 		"version": VERSION,
 		"player_name": player_name,
-		"dark_mode": dark_mode,
 	})
-
-
-## The palette for the current dark_mode.
-func palette() -> Palette:
-	return Palette.dark() if dark_mode else Palette.light()

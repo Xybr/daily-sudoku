@@ -294,7 +294,7 @@ func _test_game_geometry(t: TestRunner) -> void:
 	var hud := Vector2(324.0, 98.0)
 	var desk: GameLayout = GameLayout.compute(Rect2(0, 0, 1280, 720), ScreenLayout.new(), 39.0, hud)
 	t.check("geometry: desktop landscape is the Stage 5 design", desk.frame == Rect2(0, 0, 1280, 720)
-		and desk.back == Rect2(18, 54, 100, 52) and desk.theme == Rect2(18, 614, 100, 52)
+		and desk.back == Rect2(18, 54, 100, 52)
 		and desk.board == Rect2(138, 54, 612, 612) and desk.pad == Rect2(818, 274, 324, 324)
 		and desk.actions == Rect2(818, 610, 324, 56) and desk.title == Rect2(818, 54, 324, 39)
 		and desk.hud.position == Vector2(818, 99) and not desk.actions_vertical and desk.frame_scale == 1.0)

@@ -43,16 +43,6 @@ offset_bottom = 106.0
 focus_mode = 0
 text = "Back"
 
-[node name="ThemeButton" type="Button" parent="Frame"]
-unique_name_in_owner = true
-layout_mode = 0
-offset_left = 18.0
-offset_top = 614.0
-offset_right = 118.0
-offset_bottom = 666.0
-focus_mode = 0
-text = "Dark"
-
 [node name="BoardArea" type="Control" parent="Frame"]
 unique_name_in_owner = true
 layout_mode = 0

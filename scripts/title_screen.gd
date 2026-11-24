@@ -10,9 +10,9 @@ extends Control
 ## disabled, and clicking that card again or pressing Esc cancels.
 ##
 ## Keys (while visible): 1 / 2 / 3 open Easy / Medium / Hard, L opens the
-## leaderboard, T toggles the theme, Esc cancels preparing. Arrows and Tab /
+## leaderboard, Esc cancels preparing. Arrows and Tab /
 ## Shift+Tab move a drawn selection ring between the enabled items (cards,
-## earlier dailies, Leaderboard, theme button); Enter / Space activate it.
+## earlier dailies, Leaderboard); Enter / Space activate it.
 ## The ring is hidden whenever the screen is shown; the first arrow, Tab,
 ## Enter or Space only reveals it (where it was, or on the first usable item). Buttons never
 ## take Godot keyboard focus: the ring is drawn by this screen.
@@ -27,13 +27,11 @@ signal card_pressed(date: String, difficulty: int)
 signal leaderboard_pressed
 ## Esc while a puzzle is being prepared.
 signal cancel_requested
-## The theme button or T.
-signal theme_toggle_requested
 
 const NO_PREPARING: int = -1
 
-const KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard  ·  T theme"
-const PORTRAIT_KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  L leaderboard  ·  T theme\narrows or Tab, Enter to choose"
+const KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard"
+const PORTRAIT_KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  L leaderboard\narrows or Tab, Enter to choose"
 const BOTTOM_BUTTON_WIDTH: float = 220.0
 # Spacing (landscape / portrait).
 const COLUMN_GAP: int = 18
@@ -61,10 +59,8 @@ var card_details: Array[Label] = []
 ## The small "1" / "2" / "3" key label on each card.
 var card_keys: Array[Label] = []
 var leaderboard_button: Button
-## "Dark mode" / "Light mode" (names the theme it switches to).
-var theme_button: Button
 ## The item under the keyboard selection ring (a card, an earlier daily, the
-## Leaderboard or the theme button).
+## Leaderboard).
 var focused: Button
 ## The ring is drawn (after an arrow or Tab key since the screen was shown).
 var focus_visible: bool = false
@@ -148,8 +144,6 @@ func _ready() -> void:
 	_bottom = bottom
 	leaderboard_button = _bottom_button("LeaderboardButton", "Leaderboard", bottom)
 	leaderboard_button.pressed.connect(leaderboard_pressed.emit)
-	theme_button = _bottom_button("ThemeButton", "Dark mode", bottom)
-	theme_button.pressed.connect(theme_toggle_requested.emit)
 
 	keys_label = _label(KEYS_TEXT, UiTheme.CARD_DETAIL_FONT_SIZE)
 	column.add_child(keys_label)
@@ -222,7 +216,7 @@ func _relayout() -> void:
 	for i in earlier_buttons.size():
 		_size_earlier_button(earlier_buttons[i])
 		earlier_buttons[i].text = _earlier_text(_earlier[i])
-	for b: Button in [leaderboard_button, theme_button]:
+	for b: Button in [leaderboard_button]:
 		b.custom_minimum_size = layout.target_size(Vector2(PORTRAIT_BOTTOM_BUTTON_WIDTH if portrait
 			else BOTTOM_BUTTON_WIDTH, UiTheme.ACTION_BUTTON_HEIGHT))
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
@@ -316,8 +310,6 @@ func _apply_theme() -> void:
 	_earlier_label.add_theme_color_override(&"font_color", p.text_muted)
 	keys_label.add_theme_color_override(&"font_color", p.text_muted)
 	UiTheme.style_button(leaderboard_button)
-	UiTheme.style_button(theme_button)
-	theme_button.text = "Light mode" if p.is_dark else "Dark mode"
 	_ring.queue_redraw()
 	for b in earlier_buttons:
 		UiTheme.style_button(b)
@@ -446,7 +438,6 @@ func nav_items() -> Array[Button]:
 	out.append_array(cards)
 	out.append_array(earlier_buttons)
 	out.append(leaderboard_button)
-	out.append(theme_button)
 	return out
 
 
@@ -581,8 +572,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				reveal_focus()
 		elif key.keycode == KEY_L:
 			leaderboard_pressed.emit()
-		elif key.keycode == KEY_T:
-			theme_toggle_requested.emit()
 		elif key.keycode == KEY_ESCAPE and go_back():
 			pass
 		else:

@@ -2,7 +2,7 @@ class_name Palette
 extends RefCounted
 ## One colour scheme. Views read the active one from UiTheme.palette and
 ## re-apply it on UiTheme.notifier.palette_changed, so a scheme can be swapped
-## at runtime (light() and dark(); Settings.dark_mode picks one). Digit
+## at runtime (light() and dark(); Main picks one from the OS light / dark mode). Digit
 ## colours keep >= 4:1 contrast on every cell tint they can be drawn on
 ## (board, peer, selected, highlight, wrong) and >= 4.5:1 on the plain board.
 ## Every field must be set by each scheme (a test checks no colour is left at

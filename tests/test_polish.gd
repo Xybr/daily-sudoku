@@ -48,6 +48,8 @@ class Gate extends RefCounted:
 
 var dir: String = ""
 var today: Array[String] = ["2026-11-23"]
+## What the fake OS reports for dark mode (Main.dark_mode_fn).
+var os_dark: Array[bool] = [false]
 var ft: FakeTime
 
 
@@ -61,7 +63,7 @@ func run(t: TestRunner) -> void:
 	await _test_legacy_name_kept(t)
 	_test_palettes(t)
 	await _test_settings_in_main(t)
-	await _test_theme_toggle(t)
+	await _test_os_theme(t)
 	await _test_dark_swap(t)
 	await _test_animations(t)
 	await _test_animations_real_time(t)
@@ -89,6 +91,7 @@ func _spawn(t: TestRunner, gen: Callable = Callable()) -> Main:
 	main.today_fn = func() -> String: return today[0]
 	main.now_fn = func() -> int: return 1764000000
 	main.generate_fn = gen if gen.is_valid() else _fast_generate
+	main.dark_mode_fn = func() -> bool: return os_dark[0]
 	t.root.add_child(main)
 	ft = FakeTime.new()
 	main.game_screen.set_process(false)
@@ -147,32 +150,33 @@ func _test_settings_file(t: TestRunner) -> void:
 	var s := Settings.new(path)
 	s.load_file()
 	t.check("settings: missing file -> defaults", s.load_status == JsonFile.Status.MISSING
-		and s.player_name == "" and not s.dark_mode and not FileAccess.file_exists(path + ".bad"))
+		and s.player_name == "" and not FileAccess.file_exists(path + ".bad"))
 	s.player_name = "Ann"
-	s.dark_mode = true
 	t.check("settings: write succeeds", s.save_file())
 	var back := Settings.new(path)
 	back.load_file()
+	var written: Dictionary = JSON.parse_string(U.read_text(path))
 	t.check("settings: round trip", back.load_status == JsonFile.Status.OK and back.player_name == "Ann"
-		and back.dark_mode and (JSON.parse_string(U.read_text(path)) as Dictionary).get("version") == 1.0)
-	t.check("settings: palette() follows dark_mode", back.palette().is_dark
-		and not Settings.new(path).palette().is_dark)
-	for bad: String in ["{\"version\": 1, \"dark", "[]", "{\"version\": 7, \"dark_mode\": true}"]:
+		and written.get("version") == 1.0 and not written.has("dark_mode"), JSON.stringify(written))
+	for bad: String in ["{\"version\": 1, \"play", "[]", "{\"version\": 7, \"player_name\": \"Zed\"}"]:
 		U.write_text(path, bad)
 		DirAccess.remove_absolute(path + ".bad")
 		var c := Settings.new(path)
 		t.quietly(c.load_file)
 		t.check("settings: bad file %s -> defaults, kept as .bad" % JSON.stringify(bad.left(10)),
-			not c.dark_mode and c.player_name == "" and U.read_text(path + ".bad") == bad)
-	U.write_text(path, JSON.stringify({"version": 1, "player_name": 5, "dark_mode": "yes", "x": 1}))
+			c.player_name == "" and U.read_text(path + ".bad") == bad)
+	U.write_text(path, JSON.stringify({"version": 1, "player_name": 5, "x": 1}))
 	var typed := Settings.new(path)
 	typed.load_file()
 	t.check("settings: mistyped fields fall back to defaults", typed.load_status == JsonFile.Status.OK
-		and typed.player_name == "" and not typed.dark_mode)
+		and typed.player_name == "")
 	U.write_text(path, JSON.stringify({"version": 1, "player_name": "  a very long name here ", "dark_mode": true}))
 	typed.load_file()
-	t.check("settings: the name is cleaned", typed.player_name == "a very long" and typed.dark_mode,
-		typed.player_name)
+	t.check("settings: the name is cleaned", typed.player_name == "a very long", typed.player_name)
+	# Files from the in-game toggle era still hold "dark_mode": ignored, then dropped on save.
+	t.check("settings: an old dark_mode is dropped on save", typed.save_file()
+		and not (JSON.parse_string(U.read_text(path)) as Dictionary).has("dark_mode")
+		and (JSON.parse_string(U.read_text(path)) as Dictionary).get("player_name") == "a very long")
 
 
 ## The .bad copy fails: the original is renamed instead, never overwritten.
@@ -453,7 +457,6 @@ func _test_settings_in_main(t: TestRunner) -> void:
 	t.check("main settings: the old name moved to settings.json", main.settings.player_name == "Old"
 		and U.read_text(main.settings_path).contains("\"Old\""))
 	t.check("main settings: minimum window size set", t.root.min_size == Main.MIN_WINDOW_SIZE)
-	main.set_dark_mode(true)
 	await _free(t, main)
 	# The save still says "Old"; the settings name wins once it exists.
 	var s := Settings.new(dir.path_join("settings.json"))
@@ -462,8 +465,6 @@ func _test_settings_in_main(t: TestRunner) -> void:
 	s.save_file()
 	main = await _spawn(t)
 	t.check("main settings: settings name kept, not re-migrated", main.settings.player_name == "New")
-	t.check("main settings: starts in the saved dark theme", UiTheme.palette.is_dark
-		and main.title_screen._background.color == Palette.dark().background)
 	await _free(t, main)
 	# A corrupt save no longer resets the settings.
 	U.write_text(dir.path_join("save.json"), "{\"version\": 1, \"games\": [")
@@ -472,65 +473,74 @@ func _test_settings_in_main(t: TestRunner) -> void:
 	main.leaderboard_path = dir.path_join("leaderboard.json")
 	main.settings_path = dir.path_join("settings.json")
 	main.today_fn = func() -> String: return today[0]
+	main.dark_mode_fn = func() -> bool: return os_dark[0]
 	t.quietly(func() -> void: t.root.add_child(main))
 	main.game_screen.set_process(false)
 	await _frames(t, 2)
-	t.check("main settings: a corrupt save keeps name and theme", main.settings.player_name == "New"
-		and main.settings.dark_mode and UiTheme.palette.is_dark
+	t.check("main settings: a corrupt save keeps the name", main.settings.player_name == "New"
 		and main.store.load_status == JsonFile.Status.CORRUPT)
 	await _free(t, main)
 	UiTheme.set_palette(Palette.light())
 
 
-# --- Theme toggle ------------------------------------------------------------------
+# --- OS light / dark mode -----------------------------------------------------------
 
-func _test_theme_toggle(t: TestRunner) -> void:
-	dir = U.temp_dir("toggle")
+func _test_os_theme(t: TestRunner) -> void:
+	dir = U.temp_dir("ostheme")
 	today[0] = "2026-11-23"
-	var main: Main = await _spawn(t)
-	var title: TitleScreen = main.title_screen
 	var dark: Palette = Palette.dark()
 	var light: Palette = Palette.light()
-	t.check("toggle: starts light, button offers dark", not UiTheme.palette.is_dark
-		and title.theme_button.text == "Dark mode")
-	t.check("toggle: clear colour is the light background",
-		RenderingServer.get_default_clear_color() == light.background)
+	os_dark[0] = false
+	var main: Main = await _spawn(t)
+	var title: TitleScreen = main.title_screen
+	t.check("os theme: a light OS starts light", not UiTheme.palette.is_dark
+		and title._background.color == light.background
+		and RenderingServer.get_default_clear_color() == light.background)
+	t.check("os theme: no theme button on the title or in the game",
+		title.find_child("ThemeButton", true, false) == null
+		and main.game_screen.find_child("ThemeButton", true, false) == null
+		and not title.keys_label.text.contains("theme"))
 	U.tap_key(KEY_T)
 	await _frames(t, 1)
-	t.check("toggle: T on the title switches to dark", UiTheme.palette.is_dark and main.settings.dark_mode
-		and title.theme_button.text == "Light mode")
-	t.check("toggle: saved to settings.json", (JSON.parse_string(U.read_text(main.settings_path)) as Dictionary).get("dark_mode") == true)
-	t.check("toggle: every screen re-themed", title._background.color == dark.background
+	t.check("os theme: T no longer switches the theme", not UiTheme.palette.is_dark)
+	os_dark[0] = true
+	main.apply_system_theme()
+	await _frames(t, 1)
+	t.check("os theme: the OS going dark re-themes every screen", UiTheme.palette.is_dark
+		and title._background.color == dark.background
 		and main.game_screen.background.color == dark.background
 		and main.leaderboard_screen._background.color == dark.background
 		and main.results_screen._background.color == dark.background)
-	t.check("toggle: clear colour follows (letterbox / uncovered areas)",
+	t.check("os theme: clear colour follows (letterbox / uncovered areas)",
 		RenderingServer.get_default_clear_color() == dark.background)
-	U.click_control(t, title.theme_button)
-	await _frames(t, 1)
-	t.check("toggle: the title button switches back", not UiTheme.palette.is_dark
-		and not main.settings.dark_mode and title._background.color == light.background
-		and RenderingServer.get_default_clear_color() == light.background)
-	# In the game: button and T, also while paused; the game is untouched.
+	# In a game (paused too): coming back to the app picks up the OS theme;
+	# the game itself is untouched.
 	U.tap_key(KEY_1)
 	await _await_generation(t, main)
 	var gs: GameScreen = main.game_screen
+	U.tap_key(KEY_P)
 	var before: String = JSON.stringify(gs.state.to_dict())
-	t.check("toggle: game button offers dark", gs.theme_button.text == "Dark")
-	U.click_control(t, gs.theme_button)
+	os_dark[0] = false
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	await _frames(t, 1)
-	t.check("toggle: the game button switches to dark", UiTheme.palette.is_dark
-		and gs.background.color == dark.background and gs.theme_button.text == "Light")
-	U.tap_key(KEY_P)
-	U.tap_key(KEY_T)
+	t.check("os theme: focus in follows the OS back to light", not UiTheme.palette.is_dark
+		and gs.background.color == light.background and gs.state.paused)
+	os_dark[0] = true
+	main.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	await _frames(t, 1)
-	t.check("toggle: T in the game (paused) switches back", not UiTheme.palette.is_dark and gs.state.paused)
-	U.tap_key(KEY_P)
-	t.check("toggle: the game itself is untouched", JSON.stringify(gs.state.to_dict()) == before)
-	var s := Settings.new(main.settings_path)
-	s.load_file()
-	t.check("toggle: the last choice is persisted", not s.dark_mode)
+	t.check("os theme: resume follows the OS to dark", UiTheme.palette.is_dark
+		and gs.background.color == dark.background)
+	t.check("os theme: the game itself is untouched", JSON.stringify(gs.state.to_dict()) == before)
 	await _free(t, main)
+	# A dark OS: the very first frame is dark, and nothing is written for it.
+	main = await _spawn(t)
+	t.check("os theme: a dark OS starts dark", UiTheme.palette.is_dark
+		and main.title_screen._background.color == dark.background)
+	t.check("os theme: the theme is not stored in settings.json", not FileAccess.file_exists(main.settings_path)
+		or not U.read_text(main.settings_path).contains("dark_mode"))
+	await _free(t, main)
+	os_dark[0] = false
+	UiTheme.set_palette(Palette.light())
 
 
 ## Swapping light -> dark leaves no light-only colour on any screen.
@@ -550,11 +560,13 @@ func _test_dark_swap(t: TestRunner) -> void:
 	for n in _color_props(light):
 		if not dark_colors.has(light.get(n)):
 			light_only[light.get(n)] = n
-	main.set_dark_mode(true)
+	os_dark[0] = true
+	main.apply_system_theme()
 	var stale: Array[String] = []
 	_collect_stale(main, light_only, stale)
 	t.check("dark swap: no light-only colour left on any screen", stale.is_empty(), str(stale.slice(0, 6)))
-	main.set_dark_mode(false)
+	os_dark[0] = false
+	main.apply_system_theme()
 	await _free(t, main)
 
 
@@ -721,9 +733,9 @@ func _test_title_keys(t: TestRunner) -> void:
 	U.tap_key(KEY_RIGHT)
 	t.check("title keys: Right stops at the row end", title.focused == title.cards[2])
 	U.tap_key(KEY_DOWN)
-	t.check("title keys: Down goes to the nearest bottom button", title.focused == title.theme_button)
+	t.check("title keys: Down goes to the bottom button", title.focused == title.leaderboard_button)
 	U.tap_key(KEY_LEFT)
-	t.check("title keys: Left moves along the bottom row", title.focused == title.leaderboard_button)
+	t.check("title keys: Left stays on the only bottom button", title.focused == title.leaderboard_button)
 	U.tap_key(KEY_UP)
 	t.check("title keys: Up returns to the nearest card", title.focused == title.cards[1])
 	U.tap_key(KEY_TAB)
@@ -732,16 +744,10 @@ func _test_title_keys(t: TestRunner) -> void:
 	_tap_shift(KEY_TAB)
 	t.check("title keys: Shift+Tab steps back", title.focused == title.cards[0])
 	_tap_shift(KEY_TAB)
-	t.check("title keys: Tab order wraps", title.focused == title.theme_button)
+	t.check("title keys: Tab order wraps", title.focused == title.leaderboard_button)
 	await _frames(t, 1)
-	t.check("title keys: the ring is drawn on the theme button",
-		title.get_node("FocusRing").get_global_rect().encloses(title.theme_button.get_global_rect()))
-	U.tap_key(KEY_ENTER)
-	await _frames(t, 1)
-	t.check("title keys: Enter activates the selection (theme)", UiTheme.palette.is_dark)
-	U.tap_key(KEY_ENTER)
-	await _frames(t, 1)
-	t.check("title keys: and again", not UiTheme.palette.is_dark)
+	t.check("title keys: the ring is drawn on the Leaderboard button",
+		title.get_node("FocusRing").get_global_rect().encloses(title.leaderboard_button.get_global_rect()))
 	U.tap_key(KEY_TAB)  # wraps to Easy
 	U.tap_key(KEY_TAB)  # Medium
 	U.tap_key(KEY_ENTER)

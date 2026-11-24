@@ -52,12 +52,12 @@ extends Control
 ## Layout: apply_layout() takes the ScreenLayout (orientation, touch, safe
 ## area) and GameLayout places the parts inside the Frame, again whenever the
 ## screen is resized. Landscape is the 1280x720 design centred in the safe
-## area: Back top left, the theme button bottom left, BoardArea (612 px square
+## area: Back top left, BoardArea (612 px square
 ## at x 138) holding the board, PauseOverlay (full rect) and the Solved panel
 ## (centred); a right column at x 818, 324 px wide: the title, the HUD box
 ## (time + penalty + Pause button / review line, mistakes and hints), the
 ## pad, and the Actions row (Hint, Erase, Undo, one pad column each). Portrait:
-## a top bar (Back, title, theme), the HUD, the board at full width, and the
+## a top bar (Back, centred title), the HUD, the board at full width, and the
 ## pad with Hint / Erase / Undo as a column beside it. Relayouts never touch
 ## the game, its selection or its clock.
 ##
@@ -69,9 +69,6 @@ extends Control
 signal back_requested
 ## Continue on the Solved panel (PLAY only). Main opens the results screen.
 signal continue_requested
-## The theme button or T (any mode, also while paused; not while the Back
-## confirmation is open). Main switches the palette and saves the setting.
-signal theme_toggle_requested
 ## Persist the bound game now (PLAY only). See "Saving" above.
 signal save_requested
 
@@ -132,13 +129,12 @@ var placed: GameLayout
 @onready var mistakes_label: Label = %MistakesLabel
 @onready var hints_label: Label = %HintsLabel
 @onready var back_button: Button = %BackButton
-@onready var theme_button: Button = %ThemeButton
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.focus_mode = Control.FOCUS_NONE
 	pause_overlay.visible = false
 	solved_panel.visible = false
@@ -151,7 +147,6 @@ func _ready() -> void:
 	pause_overlay.resume_requested.connect(_on_resume_pressed)
 	solved_panel.continue_requested.connect(_on_continue_pressed)
 	back_button.pressed.connect(request_back)
-	theme_button.pressed.connect(theme_toggle_requested.emit)
 	confirm = ConfirmPanel.new()
 	confirm.name = "BackConfirm"
 	add_child(confirm)
@@ -173,10 +168,8 @@ func _ready() -> void:
 func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	background.color = p.background
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		UiTheme.style_button(b)
-	# Names the theme it switches to.
-	theme_button.text = "Light" if p.is_dark else "Dark"
 	title_label.add_theme_color_override(&"font_color", p.text)
 	time_label.add_theme_color_override(&"font_color", p.text)
 	penalty_label.add_theme_color_override(&"font_color", p.text_penalty)
@@ -197,7 +190,7 @@ func _relayout() -> void:
 	if not is_node_ready():
 		return
 	var portrait: bool = layout.is_portrait()
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button, theme_button]:
+	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 	for b: Button in [hint_button, erase_button, undo_button]:
 		b.custom_minimum_size.y = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
@@ -225,7 +218,6 @@ func _relayout() -> void:
 	_place(frame, g.frame)
 	frame.scale = Vector2.ONE * g.frame_scale
 	_place(back_button, g.back)
-	_place(theme_button, g.theme)
 	_place(title_label, g.title)
 	_place(hud, g.hud)
 	_place(board_area, g.board)
@@ -520,10 +512,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func handle_key(key: InputEventKey) -> bool:
 	if confirm.is_open():
 		return confirm.handle_key(key)
-	if key.keycode == KEY_T and not (key.ctrl_pressed or key.meta_pressed or key.alt_pressed):
-		if not key.echo:
-			theme_toggle_requested.emit()
-		return true
 	if mode == Mode.REVIEW:
 		return _handle_review_key(key)
 	var code: Key = key.keycode

@@ -29,10 +29,13 @@ extends Control
 ##   re-reads today's date whenever it is shown, before acting on a card, and
 ##   every DAY_CHECK_SECONDS while it is up.
 ##
-## - Settings (player name, dark mode) live in their own file and are loaded
-##   first, before any screen exists, so the screens start in the saved
-##   theme and a corrupt save can't reset them. The theme toggle (title
-##   button / T, game HUD button) switches the palette at once and saves.
+## - Settings (player name) live in their own file and are loaded first,
+##   before any screen exists, so a corrupt save can't reset them.
+## - Light / dark theme follows the OS (DisplayServer.is_dark_mode(); light
+##   where the OS has no dark mode). It is read before any screen exists, so
+##   the first frame is already right, and again whenever the OS reports a
+##   theme change and when the app returns to the foreground. There is no
+##   in-game toggle.
 ##
 ## - Phones (PLAN.md "Phones"): the window's shape picks the layout
 ##   (ScreenLayout: landscape when width >= height, else portrait). Main
@@ -87,6 +90,8 @@ var settle_layout: bool = OS.has_feature("mobile")
 var safe_area_fn: Callable = _system_safe_area
 ## Quits the app (the back button on the title).
 var quit_fn: Callable = _system_quit
+## Returns whether the OS is in dark mode (see apply_system_theme()).
+var dark_mode_fn: Callable = _system_dark_mode
 ## The layout every screen is using (see update_layout()).
 var layout: ScreenLayout
 
@@ -114,10 +119,13 @@ var _board_difficulty: int = Daily.Difficulty.EASY
 
 
 func _ready() -> void:
-	# Settings first: the screens' _ready already draws in the saved theme.
+	# Theme and settings first: the screens' _ready already draws in the OS
+	# theme.
+	apply_system_theme()
+	if DisplayServer.is_dark_mode_supported():
+		DisplayServer.set_system_theme_change_callback(apply_system_theme)
 	settings = Settings.new(settings_path)
 	settings.load_file()
-	UiTheme.set_palette(settings.palette())
 	var window: Window = get_window()
 	if window != null and window == get_tree().root and not OS.has_feature("mobile"):
 		window.min_size = MIN_WINDOW_SIZE
@@ -149,8 +157,6 @@ func _ready() -> void:
 	title_screen.card_pressed.connect(_on_card_pressed)
 	title_screen.leaderboard_pressed.connect(_on_title_leaderboard)
 	title_screen.cancel_requested.connect(cancel_generation)
-	title_screen.theme_toggle_requested.connect(toggle_dark_mode)
-	game_screen.theme_toggle_requested.connect(toggle_dark_mode)
 	game_screen.save_requested.connect(_on_save_requested)
 	game_screen.back_requested.connect(_on_game_back)
 	game_screen.continue_requested.connect(_on_game_continue)
@@ -180,24 +186,29 @@ func _notification(what: int) -> void:
 		go_back()
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_on_size_changed()
+		apply_system_theme()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		apply_system_theme()
 
 
 func _exit_tree() -> void:
 	generation.stop()
+	if DisplayServer.is_dark_mode_supported():
+		DisplayServer.set_system_theme_change_callback(Callable())
 
 
 # --- Settings --------------------------------------------------------------------
 
-## Switch the theme now (every screen re-themes) and save the choice.
-func set_dark_mode(on: bool) -> void:
-	settings.dark_mode = on
-	if not settings.save_file():
-		push_warning("Main: couldn't save the theme setting (%s)" % settings.path)
-	UiTheme.set_palette(settings.palette())
+## Match the palette to the OS light / dark mode (dark_mode_fn). Every
+## screen re-themes when it changes; nothing happens when it already matches.
+func apply_system_theme() -> void:
+	var dark: bool = dark_mode_fn.call()
+	if UiTheme.palette.is_dark != dark:
+		UiTheme.set_palette(Palette.dark() if dark else Palette.light())
 
 
-func toggle_dark_mode() -> void:
-	set_dark_mode(not settings.dark_mode)
+static func _system_dark_mode() -> bool:
+	return DisplayServer.is_dark_mode_supported() and DisplayServer.is_dark_mode()
 
 
 # --- Layout (orientation, touch, safe area) --------------------------------------

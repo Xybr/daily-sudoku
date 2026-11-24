@@ -4,7 +4,7 @@ extends RefCounted
 ## tests). One record per daily (date + difficulty slot): the GameState
 ## snapshot (which includes the generated Puzzle, so each daily is generated
 ## only once), whether its result was submitted to the leaderboard, and when
-## it was finished. Settings (player name, dark mode) live in their own file
+## it was finished. Settings (player name) live in their own file
 ## (Settings).
 ##
 ## File format (VERSION 1):
