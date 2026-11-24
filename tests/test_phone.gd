@@ -494,32 +494,25 @@ func _check_all_screens(t: TestRunner, window: Vector2i, p_touch: bool) -> void:
 	await _frames(t, 2)
 	var rs: ResultsScreen = main.results_screen
 	_check_screen(t, tag + " results", rs, layout)
-	if rs.name_first():
-		var canvas: Rect2 = _canvas(t)
-		t.check(tag + " results: name field and Save in the upper part (above the on-screen keyboard)",
-			rs.save_button.get_global_rect().end.y <= canvas.position.y + canvas.size.y * 0.4
-			and rs.name_edit.get_global_rect().end.y < rs.breakdown.get_global_rect().position.y,
-			str(rs.save_button.get_global_rect()))
-	rs.name_edit.release_focus()
+	t.check(tag + " results: the panel is centred in the safe area",
+		absf(rs._panel.get_global_rect().get_center().x - layout.content_rect(_canvas(t)).get_center().x) <= 1.0)
 
-	main._open_board(1, TODAY, low)
+	main._open_board(1, low)
 	await _frames(t, 2)
 	var lb: LeaderboardScreen = main.leaderboard_screen
 	_check_screen(t, tag + " leaderboard", lb, layout)
-	lb.toggle_all_time()
-	await _frames(t, 2)
-	_check_screen(t, tag + " all-time", lb, layout)
-	t.check(tag + " all-time: ten rows and the footer", lb.shown.size() == 10 and lb.footer_label.visible)
+	t.check(tag + " leaderboard: ten rows and the footer", lb.shown.size() == 10 and lb.footer_label.visible)
 	var table_ok: bool = true
 	for r: PanelContainer in lb.rows:
 		table_ok = table_ok and layout.content_rect(_canvas(t)).encloses(r.get_global_rect())
-	t.check(tag + " all-time: every row inside the safe area", table_ok)
+	t.check(tag + " leaderboard: every row inside the safe area", table_ok)
 	if layout.is_portrait():
-		t.check(tag + " all-time: portrait drops Mistakes / Hints / Time for a compact M/H, keeps the Date",
-			not lb.column_shown(4) and not lb.column_shown(5) and not lb.column_shown(3) and lb.column_shown(6)
-			and lb.column_shown(LeaderboardScreen.MH_COLUMN) and lb.row_cells[0][LeaderboardScreen.MH_COLUMN].text == "0/0")
+		t.check(tag + " leaderboard: portrait drops Mistakes / Hints for a compact M/H, keeps Date, Score, Time",
+			not lb.column_shown(4) and not lb.column_shown(5) and lb.column_shown(1) and lb.column_shown(2)
+			and lb.column_shown(3) and lb.column_shown(LeaderboardScreen.MH_COLUMN)
+			and lb.row_cells[0][LeaderboardScreen.MH_COLUMN].text == "0/0")
 	else:
-		t.check(tag + " all-time: landscape has no M/H column", not lb.column_shown(LeaderboardScreen.MH_COLUMN))
+		t.check(tag + " leaderboard: landscape has no M/H column", not lb.column_shown(LeaderboardScreen.MH_COLUMN))
 	await _free(t, main)
 
 
@@ -546,7 +539,7 @@ func _test_safe_area(t: TestRunner) -> void:
 		gs.background.get_global_rect().encloses(_canvas(t))
 		and gs.back_button.get_global_rect().position.y >= 60.0)
 	gs.bind(null)
-	main._open_board(0, TODAY, null)
+	main._open_board(0, null)
 	await _frames(t, 2)
 	_check_screen(t, "safe area leaderboard", main.leaderboard_screen, layout)
 	# A landscape phone with the cutout on the left.
@@ -564,7 +557,7 @@ func _test_safe_area(t: TestRunner) -> void:
 		main.leaderboard.add(_streak_entry(Daily.add_days(TODAY, -i)))
 	safe_area[0] = Rect2i(100, 0, 2200, 1080)
 	main.update_layout()
-	main._open_board(0, TODAY, null)
+	main._open_board(0, null)
 	await _frames(t, 2)
 	var lbs: LeaderboardScreen = main.leaderboard_screen
 	t.check("safe area: a long streak line fits beside two cutouts",
@@ -611,7 +604,7 @@ func _test_key_hints(t: TestRunner) -> void:
 			main.game_screen.state.set_paused(true)
 			var note: bool = main.game_screen.pause_overlay.note.is_visible_in_tree()
 			main.game_screen.bind(null)
-			main._open_board(0, TODAY, null)
+			main._open_board(0, null)
 			await _frames(t, 1)
 			var lb_keys: bool = main.leaderboard_screen.keys_label.is_visible_in_tree()
 			main.show_title()
@@ -687,12 +680,11 @@ func _test_back_button(t: TestRunner) -> void:
 
 	main._open_results(U.solved_daily(TODAY, 2))
 	await _frames(t, 1)
-	main.results_screen.name_edit.release_focus()
 	await _go_back(t)
 	t.check("back button: results = Later (nothing saved)", main.current_screen() == main.title_screen
 		and main.leaderboard.entries.is_empty())
 
-	main._open_board(0, TODAY, null)
+	main._open_board(0, null)
 	await _go_back(t)
 	t.check("back button: leaderboard returns to the title", main.current_screen() == main.title_screen)
 
@@ -703,7 +695,6 @@ func _test_back_button(t: TestRunner) -> void:
 	await _go_back(t)
 	t.check("back button: on the Solved panel it continues to the results",
 		main.current_screen() == main.results_screen)
-	main.results_screen.name_edit.release_focus()
 	await _go_back(t)
 
 	# A puzzle being prepared: back cancels it; only then does back quit.
@@ -743,7 +734,7 @@ func _test_esc_matches_back(t: TestRunner) -> void:
 	main.game_screen.back_button.pressed.emit()
 	await _frames(t, 1)
 	t.check("esc: the HUD Back button still leaves a solved game", main.current_screen() == main.title_screen)
-	main._open_board(0, TODAY, null)
+	main._open_board(0, null)
 	U.tap_key(KEY_ESCAPE)
 	await _frames(t, 1)
 	t.check("esc: leaderboard Esc goes back", main.current_screen() == main.title_screen)

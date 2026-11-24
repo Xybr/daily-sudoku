@@ -550,7 +550,7 @@ func _test_dark_swap(t: TestRunner) -> void:
 	var main: Main = await _spawn(t)
 	U.tap_key(KEY_1)
 	await _await_generation(t, main)
-	main.leaderboard_screen.show_board(main.leaderboard, today[0], 0, today[0])
+	main.leaderboard_screen.show_board(main.leaderboard, today[0], 0)
 	var light: Palette = Palette.light()
 	var dark: Palette = Palette.dark()
 	var dark_colors: Dictionary = {}
@@ -776,10 +776,11 @@ func _test_title_keys(t: TestRunner) -> void:
 func _test_leaderboard_keys(t: TestRunner) -> void:
 	var screen: LeaderboardScreen = LeaderboardScene.instantiate()
 	t.root.add_child(screen)
-	screen.show_board(Leaderboard.new(dir.path_join("none.json")), "2026-11-23", 0, "2026-11-23")
+	screen.show_board(Leaderboard.new(dir.path_join("none.json")), "2026-11-23", 0)
 	await _frames(t, 1)
 	t.check("lb keys: a hint line lists the keys", screen.keys_label.visible
-		and screen.keys_label.text.contains("PgUp") and screen.keys_label.text.contains("Tab"))
+		and screen.keys_label.text.contains("Tab") and not screen.keys_label.text.contains("PgUp")
+		and not screen.keys_label.text.contains("all-time"))
 	U.tap_key(KEY_TAB)
 	t.check("lb keys: Tab -> next tab", screen.difficulty == 1)
 	U.tap_key(KEY_DOWN)
@@ -791,19 +792,8 @@ func _test_leaderboard_keys(t: TestRunner) -> void:
 	t.check("lb keys: Shift+Tab -> previous tab", screen.difficulty == 1)
 	t.check("lb keys: the selected tab has the active look", (screen.tab_buttons[1].get_theme_stylebox(&"normal")
 		as StyleBoxFlat).bg_color == UiTheme.palette.button_bg_active)
-	U.tap_key(KEY_BRACKETLEFT)
-	t.check("lb keys: [ -> previous day", screen.date == "2026-11-22")
-	U.tap_key(KEY_PAGEUP)
-	t.check("lb keys: PgUp -> previous day", screen.date == "2026-11-21")
-	U.tap_key(KEY_BRACKETRIGHT)
-	U.tap_key(KEY_PAGEDOWN)
-	t.check("lb keys: ] and PgDn -> next day", screen.date == "2026-11-23")
-	U.tap_key(KEY_PAGEDOWN)
-	t.check("lb keys: never past today", screen.date == "2026-11-23")
-	U.tap_key(KEY_A)
-	t.check("lb keys: A -> all-time", screen.all_time)
-	U.tap_key(KEY_BRACKETLEFT)
-	t.check("lb keys: stepping a day leaves all-time", not screen.all_time and screen.date == "2026-11-22")
+	U.tap_key(KEY_3)
+	t.check("lb keys: 3 -> Hard", screen.difficulty == 2)
 	await _free(t, screen)
 
 
@@ -828,7 +818,7 @@ func _test_unfinished_on_board(t: TestRunner) -> void:
 		and title.card_details[0].text == "Rank #1 all-time", title.card_statuses[0].text)
 	U.tap_key(KEY_1)
 	await _frames(t, 1)
-	t.check("unfinished on board: clicking opens that day's leaderboard, not the game",
+	t.check("unfinished on board: clicking opens the leaderboard, not the game",
 		main.current_screen() == main.leaderboard_screen and main.leaderboard_screen.highlighted_row() == 0
 		and main.game_screen.state == null)
 	await _free(t, main)

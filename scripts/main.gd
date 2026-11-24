@@ -321,7 +321,7 @@ func _on_card_pressed(date: String, difficulty: int) -> void:
 	if entry != null and (game == null or not game.is_complete()):
 		# Solved here before (the save is gone or older than the result):
 		# never played again.
-		_open_board(difficulty, date, entry)
+		_open_board(difficulty, entry)
 		return
 	if game == null:
 		if date == today:
@@ -341,12 +341,14 @@ func _on_card_pressed(date: String, difficulty: int) -> void:
 
 func _on_title_leaderboard() -> void:
 	cancel_generation()
-	_open_board(_board_difficulty, today, null)
+	_open_board(_board_difficulty, null)
 
 
-func _open_board(difficulty: int, date: String, highlight: Leaderboard.Entry) -> void:
+## The leaderboard on `difficulty`'s tab, highlighting `highlight` (null =
+## none).
+func _open_board(difficulty: int, highlight: Leaderboard.Entry) -> void:
 	_show(leaderboard_screen)
-	leaderboard_screen.show_board(leaderboard, today, difficulty, date, false, highlight)
+	leaderboard_screen.show_board(leaderboard, today, difficulty, highlight)
 
 
 func _open_game(game: GameState, mode: GameScreen.Mode) -> void:
@@ -360,7 +362,7 @@ func _open_results(game: GameState) -> void:
 	_cur_date = game.puzzle.date
 	_cur_difficulty = game.puzzle.difficulty
 	_show(results_screen)
-	results_screen.show_result(game, settings.player_name)
+	results_screen.show_result(game)
 
 
 # --- Game screen -----------------------------------------------------------------
@@ -393,7 +395,10 @@ func _on_game_continue() -> void:
 
 # --- Results -------------------------------------------------------------------
 
-func _on_results_submitted(player_name: String) -> void:
+## Save the shown result. There is no name entry; entries keep the name
+## field (the name from older builds' settings, else "Player") for the file
+## format, but nothing shows it.
+func _on_results_submitted() -> void:
 	var d: String = _cur_date
 	var k: int = _cur_difficulty
 	var game: GameState = store.get_game(d, k)
@@ -409,17 +414,15 @@ func _on_results_submitted(player_name: String) -> void:
 		store.save_file()
 	var entry: Leaderboard.Entry = leaderboard.find_daily(d, k)  # already there: never twice
 	if entry == null:
-		entry = leaderboard.add(Leaderboard.Entry.from_game(game, player_name, finished))
+		entry = leaderboard.add(Leaderboard.Entry.from_game(game, settings.player_name, finished))
 		if not leaderboard.save_file():
 			leaderboard.entries.erase(entry)
 			results_screen.fail("Couldn't save the leaderboard. Try again.")
 			return
-		settings.player_name = player_name
-		settings.save_file()
 	store.set_submitted(d, k)
 	store.save_file()
 	_board_difficulty = k
-	_open_board(k, d, entry)
+	_open_board(k, entry)
 
 
 # --- Generation ------------------------------------------------------------------

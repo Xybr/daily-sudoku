@@ -1,40 +1,34 @@
 class_name LeaderboardScreen
 extends Control
-## The leaderboard: tabs for Easy / Medium / Hard, a day with previous / next
-## stepping (next is disabled at today), an "All-time best" toggle, and the
-## top Leaderboard.TOP_N for the selection (rank, name, score, time, mistakes,
-## hints, plus the date in the all-time view). One entry can be highlighted
-## (the result just saved). An empty selection says so. The selected
-## difficulty's streak (Leaderboard.streak(): days in a row with a result,
-## current and best) sits after All-time on the day row in landscape, and on
-## a row of its own under it in portrait.
+## The leaderboard: tabs for Easy / Medium / Hard, the selected difficulty's
+## streak (Leaderboard.streak(): days in a row with a result, current and
+## best), and that difficulty's best Leaderboard.TOP_N results across all
+## days (rank, date, score, time, mistakes, hints). One player plays each
+## daily once, so there is no per-day view and no names. Dates are short
+## ("11/23", day first outside US-style regions; the year is added when it
+## isn't today's). One entry can be highlighted (the result just saved); if
+## it is below the top N, a footer gives its rank. An empty tab says so.
 ##
 ## Keys (while visible; a hint line at the bottom lists them): Esc back;
-## Left / Right, [ / ] and Page Up / Page Down previous / next day (these
-## repeat when held); Tab / Shift+Tab and Down / Up next / previous difficulty
-## tab (wrapping); 1 / 2 / 3 pick a tab; A toggles all-time. The selected tab
-## and the all-time toggle show the active look, which is the keyboard
-## selection here. Buttons never take Godot keyboard focus.
+## Tab / Shift+Tab and Down / Up next / previous difficulty tab (wrapping);
+## 1 / 2 / 3 pick a tab. The selected tab shows the active look, which is the
+## keyboard selection here. Buttons never take Godot keyboard focus.
 ##
 ## Layout (apply_layout()): landscape is a 720-tall block centred vertically
 ## with Back at its top left. Portrait fits 540 wide without smaller text:
-## the block starts at the top, the day stepper and the All-time toggle get a
-## row each, and the table drops its secondary columns (Mistakes and Hints;
-## Time gives way to Date in the all-time view) and adds a compact
-## "M/H" (mistakes / hints) column. Content stays inside the safe area. On
-## phones and tablets the key hint line is hidden.
+## the block starts at the top and the table drops Mistakes and Hints for a
+## compact "M/H" (mistakes / hints) column. Content stays inside the safe
+## area. On phones and tablets the key hint line is hidden.
 
 signal back_requested
 
 ## Column widths (0 = not shown in that layout).
-const COLUMN_WIDTHS: Array[float] = [56.0, 230.0, 110.0, 110.0, 110.0, 80.0, 150.0, 0.0]
-const PORTRAIT_COLUMN_WIDTHS: Array[float] = [44.0, 150.0, 96.0, 110.0, 0.0, 0.0, 120.0, 70.0]
-const COLUMN_TITLES: Array[String] = ["#", "Name", "Score", "Time", "Mistakes", "Hints", "Date", "M/H"]
-const NAME_COLUMN: int = 1
-const TIME_COLUMN: int = 3
-const DATE_COLUMN: int = 6
+const COLUMN_WIDTHS: Array[float] = [56.0, 120.0, 110.0, 110.0, 110.0, 80.0, 0.0]
+const PORTRAIT_COLUMN_WIDTHS: Array[float] = [44.0, 100.0, 110.0, 110.0, 0.0, 0.0, 80.0]
+const COLUMN_TITLES: Array[String] = ["#", "Date", "Score", "Time", "Mistakes", "Hints", "M/H"]
+const DATE_COLUMN: int = 1
 ## Portrait only: "mistakes/hints".
-const MH_COLUMN: int = 7
+const MH_COLUMN: int = 6
 
 # Landscape: a block centred vertically (offsets from the safe area's
 # middle), Back at its top left.
@@ -47,36 +41,23 @@ const PORTRAIT_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
 const PORTRAIT_BACK_WIDTH: float = 100.0
 # Controls (raised to the layout's tap target).
 const TAB_SIZE: Vector2 = Vector2(150.0, 46.0)
-const STEP_SIZE: Vector2 = Vector2(56.0, 44.0)
-const ALL_TIME_SIZE: Vector2 = Vector2(170.0, 44.0)
-const DATE_WIDTH: float = 330.0
-## The ‹ › glyphs on phones (they are small at the nav text size).
-const STEP_FONT_SIZE: int = 30
+## Height of the streak line (raised to the tap target like the old day row,
+## so the block keeps its rhythm).
+const STREAK_HEIGHT: float = 44.0
 # Spacing.
 const BLOCK_GAP: int = 12
 const ROW_GAP: int = 10
-## Between the day stepper and All-time (landscape).
-const NAV_GAP: float = 24.0
-const KEYS_TEXT: String = "Tab or Up / Down: difficulty  ·  Left / Right, [ ] or PgUp / PgDn: day" \
-	+ "  ·  A: all-time  ·  Esc: back"
-const PORTRAIT_KEYS_TEXT: String = "Tab or Up / Down: difficulty  ·  A: all-time  ·  Esc: back\n" \
-	+ "Left / Right, [ ] or PgUp / PgDn: day"
+const KEYS_TEXT: String = "Tab, Up / Down or 1 / 2 / 3: difficulty  ·  Esc: back"
 
 var board: Leaderboard
 var today: String = ""
 var difficulty: int = Daily.Difficulty.EASY
-var date: String = ""
-var all_time: bool = false
 var highlight: Leaderboard.Entry = null
 ## The entries on show, best first.
 var shown: Array[Leaderboard.Entry] = []
 
 var back_button: Button
 var tab_buttons: Array[Button] = []
-var prev_button: Button
-var next_button: Button
-var all_time_button: Button
-var date_label: Label
 ## "Streak: 3 in a row  ·  Best: 7" for the selected difficulty.
 var streak_label: Label
 var empty_label: Label
@@ -95,9 +76,6 @@ var _title: Label
 var _header_cells: Array[Label] = []
 var _table: PanelContainer
 var _column: VBoxContainer
-var _nav: BoxContainer
-var _nav_gap: Control
-var _streak_gap: Control
 var _tabs_row: HBoxContainer
 
 
@@ -140,37 +118,11 @@ func _ready() -> void:
 		b.pressed.connect(select_difficulty.bind(d))
 		tab_buttons.append(b)
 
-	# The day stepper, a gap and All-time: one row in landscape; in portrait
-	# the stepper and All-time get a row each.
-	_nav = BoxContainer.new()
-	_nav.alignment = BoxContainer.ALIGNMENT_CENTER
-	_nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_nav.add_theme_constant_override(&"separation", ROW_GAP)
-	column.add_child(_nav)
-	var days := _row(_nav, ROW_GAP)
-	prev_button = _button("PrevButton", "‹", days)
-	prev_button.pressed.connect(step_day.bind(-1))
-	date_label = Label.new()
-	date_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	date_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	date_label.add_theme_font_size_override(&"font_size", UiTheme.NAV_FONT_SIZE)
-	days.add_child(date_label)
-	next_button = _button("NextButton", "›", days)
-	next_button.pressed.connect(step_day.bind(1))
-	_nav_gap = Control.new()
-	_nav_gap.custom_minimum_size.x = NAV_GAP
-	_nav.add_child(_nav_gap)
-	all_time_button = _button("AllTimeButton", "All-time best", _nav)
-	all_time_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	all_time_button.pressed.connect(toggle_all_time)
-	_streak_gap = Control.new()
-	_streak_gap.custom_minimum_size.x = NAV_GAP
-	_nav.add_child(_streak_gap)
 	streak_label = Label.new()
 	streak_label.name = "StreakLabel"
 	streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	streak_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_nav.add_child(streak_label)
+	column.add_child(streak_label)
 
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -257,22 +209,10 @@ func _relayout() -> void:
 	back_button.custom_minimum_size = back_size
 	for b: Button in tab_buttons:
 		b.custom_minimum_size = layout.target_size(TAB_SIZE)
-	for b: Button in [prev_button, next_button]:
-		b.custom_minimum_size = layout.target_size(STEP_SIZE)
-	all_time_button.custom_minimum_size = layout.target_size(ALL_TIME_SIZE)
-	date_label.custom_minimum_size = Vector2(DATE_WIDTH, layout.target(STEP_SIZE.y))
-	date_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
-	for b: Button in [back_button, all_time_button] + tab_buttons:
+	for b: Button in [back_button] + tab_buttons:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
-	# Desktop keeps the Stage 5 look; phones get bigger arrows.
-	var step_font: int = STEP_FONT_SIZE if layout.min_font() > 0 else UiTheme.NAV_FONT_SIZE
-	for b: Button in [prev_button, next_button]:
-		b.add_theme_font_size_override(&"font_size", step_font)
-	_nav.vertical = portrait
-	_nav_gap.visible = not portrait
-	_streak_gap.visible = not portrait
 	streak_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
-	streak_label.custom_minimum_size.y = layout.target(STEP_SIZE.y)
+	streak_label.custom_minimum_size.y = layout.target(STREAK_HEIGHT)
 
 	for c in COLUMN_WIDTHS.size():
 		var w: float = PORTRAIT_COLUMN_WIDTHS[c] if portrait else COLUMN_WIDTHS[c]
@@ -284,21 +224,14 @@ func _relayout() -> void:
 		l.autowrap_mode = wrap
 	keys_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.CARD_DETAIL_FONT_SIZE))
 	keys_label.visible = layout.shows_key_hints()
-	keys_label.text = PORTRAIT_KEYS_TEXT if portrait else KEYS_TEXT
 	refresh()
 
 
-## Whether table column `c` is shown in the current view and layout.
+## Whether table column `c` is shown in the current layout.
 func column_shown(c: int) -> bool:
-	if c == DATE_COLUMN:
-		return all_time
-	if c == MH_COLUMN:
-		return layout.is_portrait()
 	if layout.is_portrait():
-		if c == TIME_COLUMN:
-			return not all_time
 		return PORTRAIT_COLUMN_WIDTHS[c] > 0.0
-	return true
+	return COLUMN_WIDTHS[c] > 0.0
 
 
 ## Back, Esc and the Android back button: back to the title.
@@ -337,10 +270,8 @@ func _make_row(parent: Control) -> Array[Label]:
 		var l := Label.new()
 		l.custom_minimum_size.x = COLUMN_WIDTHS[c]
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if c == NAME_COLUMN else HORIZONTAL_ALIGNMENT_CENTER
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.clip_text = true
-		if c == NAME_COLUMN:
-			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		l.add_theme_font_size_override(&"font_size", UiTheme.TABLE_FONT_SIZE)
 		line.add_child(l)
 		cells.append(l)
@@ -351,7 +282,6 @@ func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	_background.color = p.background
 	_title.add_theme_color_override(&"font_color", p.text)
-	date_label.add_theme_color_override(&"font_color", p.text)
 	streak_label.add_theme_color_override(&"font_color", p.text)
 	empty_label.add_theme_color_override(&"font_color", p.text_muted)
 	footer_label.add_theme_color_override(&"font_color", p.text)
@@ -362,20 +292,17 @@ func _apply_theme() -> void:
 	for i in COLUMN_TITLES.size():
 		_header_cells[i].text = COLUMN_TITLES[i]
 		_header_cells[i].add_theme_color_override(&"font_color", p.text_muted)
-	for b: Button in [back_button, prev_button, next_button]:
-		UiTheme.style_button(b)
+	UiTheme.style_button(back_button)
 	refresh()
 
 
-## Show `p_board` for `p_difficulty` on `p_date` (or all-time), highlighting
-## `p_highlight` (null = none). `p_today` limits next-day stepping.
-func show_board(p_board: Leaderboard, p_today: String, p_difficulty: int, p_date: String,
-		p_all_time: bool = false, p_highlight: Leaderboard.Entry = null) -> void:
+## Show `p_board` on `p_difficulty`'s tab, highlighting `p_highlight` (null
+## = none). `p_today` is the date streaks are counted to.
+func show_board(p_board: Leaderboard, p_today: String, p_difficulty: int,
+		p_highlight: Leaderboard.Entry = null) -> void:
 	board = p_board
 	today = p_today
 	difficulty = p_difficulty
-	date = p_date if p_date != "" else p_today
-	all_time = p_all_time
 	highlight = p_highlight
 	refresh()
 
@@ -390,24 +317,8 @@ func step_difficulty(step: int) -> void:
 	select_difficulty(posmod(difficulty + step, tab_buttons.size()))
 
 
-## Move the day by `days` (never past today). Leaves the all-time view.
-func step_day(days: int) -> void:
-	var next: String = Daily.add_days(date, days)
-	if next == "" or (today != "" and next > today):
-		return
-	date = next
-	all_time = false
-	refresh()
-
-
-func toggle_all_time() -> void:
-	all_time = not all_time
-	refresh()
-
-
 ## "Streak: 3 in a row  ·  Best: 7"; "No current streak  ·  Best: 7" once a
-## day was missed; "Streak: none yet" before the first result. Kept short so
-## it fits on the landscape day row beside a notch.
+## day was missed; "Streak: none yet" before the first result.
 static func streak_text(s: Leaderboard.Streak) -> String:
 	if s.best == 0:
 		return "Streak: none yet"
@@ -427,14 +338,10 @@ func refresh() -> void:
 	var p: Palette = UiTheme.palette
 	shown.clear()
 	if board != null:
-		shown = board.top(difficulty, "" if all_time else date)
+		shown = board.top(difficulty)
 	for i in tab_buttons.size():
 		_style_toggle(tab_buttons[i], i == difficulty)
-	_style_toggle(all_time_button, all_time)
-	date_label.text = "All dates" if all_time else Daily.long_date(date)
 	streak_label.text = streak_text(board.streak(difficulty, today) if board != null else Leaderboard.Streak.new())
-	prev_button.disabled = false
-	next_button.disabled = all_time or (today != "" and date >= today)
 	var hl: int = highlighted_row()
 	for c in _header_cells.size():
 		_header_cells[c].visible = column_shown(c)
@@ -447,9 +354,9 @@ func refresh() -> void:
 			continue
 		rows[i].visible = true
 		var e: Leaderboard.Entry = shown[i]
-		var values: Array[String] = ["%d" % (i + 1), e.name, TimeFormat.format_time(e.score_s),
-			TimeFormat.format_time(e.elapsed_s), "%d" % e.mistakes, "%d" % e.hints, Daily.short_date(e.date),
-			"%d/%d" % [e.mistakes, e.hints]]
+		var values: Array[String] = ["%d" % (i + 1), Daily.numeric_date(e.date, today),
+			TimeFormat.format_time(e.score_s), TimeFormat.format_time(e.elapsed_s), "%d" % e.mistakes,
+			"%d" % e.hints, "%d/%d" % [e.mistakes, e.hints]]
 		for c in values.size():
 			var l: Label = cells[c]
 			l.text = values[c]
@@ -458,19 +365,15 @@ func refresh() -> void:
 		var sb: StyleBoxFlat = UiTheme.box(bg, bg, 0, 6)
 		rows[i].add_theme_stylebox_override(&"panel", sb)
 	empty_label.visible = shown.is_empty()
+	empty_label.text = "No %s results yet." % Daily.display_name(difficulty)
 	footer_label.visible = false
-	if highlight != null and hl < 0 and highlight.difficulty == difficulty 			and (all_time or highlight.date == date):
-		var e: Leaderboard.Entry = highlight
-		footer_label.text = "Your result: #%d  ·  %s  ·  %s" % [board.rank_of(e, all_time), e.name,
-			TimeFormat.format_time(e.score_s)]
+	if highlight != null and hl < 0 and highlight.difficulty == difficulty and board != null:
+		footer_label.text = "Your result: #%d  ·  %s  ·  %s" % [board.rank_of(highlight, true),
+			Daily.numeric_date(highlight.date, today), TimeFormat.format_time(highlight.score_s)]
 		footer_label.visible = true
-	if all_time:
-		empty_label.text = "No %s results yet." % Daily.display_name(difficulty)
-	else:
-		empty_label.text = "No %s results for %s." % [Daily.display_name(difficulty), Daily.long_date(date)]
 
 
-## A tab or toggle: the active look when on.
+## A tab: the active look when on.
 func _style_toggle(b: Button, on: bool) -> void:
 	UiTheme.style_button(b, on)
 
@@ -484,12 +387,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var handled: bool = true
 	var digit: int = KeyInput.digit(key)
 	var code: Key = key.keycode
-	if code == KEY_LEFT or code == KEY_BRACKETLEFT or code == KEY_PAGEUP:
-		step_day(-1)
-	elif code == KEY_RIGHT or code == KEY_BRACKETRIGHT or code == KEY_PAGEDOWN:
-		if not next_button.disabled:
-			step_day(1)
-	elif key.echo:
+	if key.echo:
 		handled = false
 	elif code == KEY_TAB:
 		step_difficulty(-1 if key.shift_pressed else 1)
@@ -501,8 +399,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		go_back()
 	elif digit >= 1 and digit <= tab_buttons.size():
 		select_difficulty(digit - 1)
-	elif code == KEY_A:
-		toggle_all_time()
 	else:
 		handled = false
 	if handled:

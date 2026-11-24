@@ -146,6 +146,20 @@ static func short_date(date_str: String) -> String:
 	return "%s %d %s" % [weekday, d["day"], month]
 
 
+## "11/23" (US) or "23/11" for a valid "YYYY-MM-DD"; with a two-digit year
+## ("11/23/25", "23/11/25") when its year isn't `today`'s ("" = never). Any
+## other text passes through.
+static func numeric_date(date_str: String, today: String = "") -> String:
+	if not is_valid_date_string(date_str):
+		return date_str
+	var d: Dictionary = _date_dict(date_str)
+	var out: String = "%d/%d" % ([d["month"], d["day"]] if date_style == DateStyle.MONTH_FIRST
+		else [d["day"], d["month"]])
+	if is_valid_date_string(today) and today.left(4) != date_str.left(4):
+		out += "/%02d" % (int(d["year"]) % 100)
+	return out
+
+
 static func _date_dict(date_str: String) -> Dictionary:
 	return Time.get_date_dict_from_unix_time(Time.get_unix_time_from_datetime_string(date_str))
 

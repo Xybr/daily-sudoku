@@ -93,7 +93,6 @@ const NAV_BUTTON_SIZE: Vector2 = Vector2(120.0, 48.0)
 const NAV_FONT_SIZE: int = 20
 const TABLE_FONT_SIZE: int = 20
 const TABLE_ROW_HEIGHT: float = 36.0
-const NAME_FONT_SIZE: int = 24
 const DIALOG_TITLE_FONT_SIZE: int = 30
 const DIALOG_TEXT_FONT_SIZE: int = 20
 
@@ -118,21 +117,6 @@ static func panel_box() -> StyleBoxFlat:
 	sb.shadow_offset = Vector2(0, 6)
 	sb.set_content_margin_all(28.0)
 	return sb
-
-
-## A LineEdit in the palette's colours (the one control that takes focus).
-static func style_line_edit(edit: LineEdit) -> void:
-	var p: Palette = palette
-	var normal: StyleBoxFlat = box(p.board_bg, p.button_border)
-	normal.set_content_margin_all(10.0)
-	var focus: StyleBoxFlat = box(Color(0, 0, 0, 0), p.selected_outline, 2)
-	edit.add_theme_stylebox_override(&"normal", normal)
-	edit.add_theme_stylebox_override(&"focus", focus)
-	edit.add_theme_color_override(&"font_color", p.text)
-	edit.add_theme_color_override(&"font_selected_color", p.text)
-	edit.add_theme_color_override(&"font_placeholder_color", p.text_disabled)
-	edit.add_theme_color_override(&"caret_color", p.selected_outline)
-	edit.add_theme_color_override(&"selection_color", p.tint_highlight)
 
 
 ## Apply the active palette's normal / hover / pressed boxes and font colours

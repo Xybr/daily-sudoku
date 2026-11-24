@@ -260,23 +260,21 @@ func _test_full_flow(t: TestRunner) -> void:
 		and not gs.visible)
 	t.check("flow: results breakdown", results.breakdown.total_value.text == TimeFormat.format_time(resumed.score_seconds())
 		and results.breakdown.mistakes_value.text == "+0:30")
-	t.check("flow: the name field has keyboard focus", _focus_owner(t) == results.name_edit
-		and results.name_edit.text == "")
+	t.check("flow: no name to enter, nothing takes keyboard focus", _focus_owner(t) == null
+		and results.find_child("NameEdit", true, false) == null)
 	var before: String = JSON.stringify(main.store.get_game("2026-11-23", 1).to_dict())
-	U.type_text("Ann42")
-	U.tap_key(KEY_3)  # a digit key event without unicode does nothing either
-	t.check("flow: typed name (digits included) goes into the field", results.name_edit.text == "Ann42",
-		results.name_edit.text)
-	t.check("flow: typing in the name doesn't touch the game or switch screens",
+	U.tap_key(KEY_3)
+	t.check("flow: other keys on the results don't touch the game or switch screens",
 		JSON.stringify(main.store.get_game("2026-11-23", 1).to_dict()) == before
 		and main.current_screen() == results)
 	U.tap_key(KEY_ENTER)
 	await _frames(t, 2)
 	var lb: LeaderboardScreen = main.leaderboard_screen
-	t.check("flow: Enter saves and opens that day's leaderboard", main.current_screen() == lb
-		and lb.difficulty == 1 and lb.date == "2026-11-23" and not lb.all_time)
-	t.check("flow: the new entry is highlighted", lb.highlighted_row() == 0
-		and (lb.row_cells[0][1] as Label).text == "Ann42")
+	t.check("flow: Enter saves and opens the leaderboard on that difficulty", main.current_screen() == lb
+		and lb.difficulty == 1)
+	t.check("flow: the new entry is highlighted, with a short date", lb.highlighted_row() == 0
+		and (lb.row_cells[0][LeaderboardScreen.DATE_COLUMN] as Label).text == "23/11",
+		(lb.row_cells[0][LeaderboardScreen.DATE_COLUMN] as Label).text)
 	t.check("flow: no control keeps focus after saving", _focus_owner(t) == null)
 	t.check("flow: the Medium tab shows a one-day streak", lb.streak_label.visible
 		and lb.streak_label.text == "Streak: 1 in a row  ·  Best: 1", lb.streak_label.text)
@@ -288,7 +286,7 @@ func _test_full_flow(t: TestRunner) -> void:
 	var st: SaveStore = _reload_store(main)
 	t.check("flow: entry and submitted flag persisted", board.entries.size() == 1
 		and board.entries[0].score_s == resumed.score_seconds() and board.entries[0].finished_at == now[0]
-		and st.is_submitted("2026-11-23", 1) and _reload_settings(main).player_name == "Ann42")
+		and st.is_submitted("2026-11-23", 1) and board.entries[0].name == "Player")
 	U.click_control(t, lb.back_button)
 	await _frames(t, 2)
 	t.check("flow: back on the title, card Solved with rank", main.current_screen() == title
@@ -305,9 +303,8 @@ func _test_full_flow(t: TestRunner) -> void:
 	# A second submission for the same daily is refused.
 	main._cur_date = "2026-11-23"
 	main._cur_difficulty = 1
-	main._on_results_submitted("Again")
-	t.check("flow: no double submission", main.leaderboard.entries.size() == 1
-		and main.leaderboard.entries[0].name == "Ann42" and main.settings.player_name == "Ann42")
+	main._on_results_submitted()
+	t.check("flow: no double submission", main.leaderboard.entries.size() == 1)
 	await _free(t, main)
 
 
@@ -337,8 +334,7 @@ func _test_submit_later(t: TestRunner) -> void:
 	U.click_control(t, title.cards[0])
 	await _frames(t, 2)
 	var results: ResultsScreen = main.results_screen
-	t.check("later: card opens the results, name prefilled", main.current_screen() == results
-		and results.name_edit.text == "Zoe")
+	t.check("later: card opens the results", main.current_screen() == results)
 	U.click_control(t, results.later_button)
 	await _frames(t, 2)
 	t.check("later: Later returns without saving", main.current_screen() == title and main.leaderboard.entries.is_empty())
@@ -346,17 +342,17 @@ func _test_submit_later(t: TestRunner) -> void:
 	await _frames(t, 2)
 	U.tap_key(KEY_ESCAPE)
 	await _frames(t, 2)
-	t.check("later: Esc on the results = Later (even while typing)", main.current_screen() == title
+	t.check("later: Esc on the results = Later", main.current_screen() == title
 		and main.leaderboard.entries.is_empty())
 	U.tap_key(KEY_1)
 	await _frames(t, 2)
 	t.check("later: results again", main.current_screen() == results)
-	results.name_edit.text = "   "
 	U.click_control(t, results.save_button)
 	U.click_control(t, results.save_button)
 	await _frames(t, 2)
-	t.check("later: Save once (second click ignored), empty name -> Player", main.leaderboard.entries.size() == 1
-		and main.leaderboard.entries[0].name == "Player" and main.current_screen() == main.leaderboard_screen)
+	t.check("later: Save once (second click ignored); an older build's name is kept in the file",
+		main.leaderboard.entries.size() == 1
+		and main.leaderboard.entries[0].name == "Zoe" and main.current_screen() == main.leaderboard_screen)
 	U.tap_key(KEY_ESCAPE)
 	await _frames(t, 2)
 	U.click_control(t, title.cards[0])
@@ -402,7 +398,7 @@ func _test_past_midnight(t: TestRunner) -> void:
 	await _frames(t, 2)
 	var lb: LeaderboardScreen = main.leaderboard_screen
 	t.check("midnight: the result is filed under the puzzle's date", main.leaderboard.entries.size() == 1
-		and main.leaderboard.entries[0].date == "2026-11-23" and lb.date == "2026-11-23" and lb.highlighted_row() == 0)
+		and main.leaderboard.entries[0].date == "2026-11-23" and lb.difficulty == 2 and lb.highlighted_row() == 0)
 	t.check("midnight: save record stays on the puzzle's date", _reload_store(main).is_submitted("2026-11-23", 2)
 		and not _reload_store(main).has_game("2026-11-25", 2))
 	U.click_control(t, lb.back_button)
@@ -541,54 +537,42 @@ func _test_leaderboard_screen(t: TestRunner) -> void:
 	t.root.add_child(screen)
 	var backs: Array[int] = [0]
 	screen.back_requested.connect(func() -> void: backs[0] += 1)
-	screen.show_board(board, "2026-11-23", 1, "2026-11-23", false, made[11])
+	screen.show_board(board, "2026-11-23", 1, made[11])
 	await _frames(t, 2)
-	t.check("lb screen: the day's entry, highlighted", screen.shown.size() == 1 and screen.highlighted_row() == 0
-		and (screen.row_cells[0][1] as Label).text == "P11" and (screen.row_cells[0][2] as Label).text == "01:51"
-		and not screen.footer_label.visible)
-	var hl_box := screen.rows[0].get_theme_stylebox(&"panel") as StyleBoxFlat
-	t.check("lb screen: highlight colour", hl_box.bg_color == UiTheme.palette.row_highlight)
-	t.check("lb screen: next disabled at today", screen.next_button.disabled and not screen.prev_button.disabled
-		and screen.date_label.text == "Monday 23 November 2026")
-	t.check("lb screen: no date column per day", not (screen.row_cells[0][6] as Label).visible)
-	U.click_control(t, screen.prev_button)
-	t.check("lb screen: previous day", screen.date == "2026-11-22" and not screen.next_button.disabled
-		and screen.shown.size() == 1 and screen.highlighted_row() == -1 and not screen.footer_label.visible)
-	for _i in 11:
-		U.tap_key(KEY_LEFT)
-	t.check("lb screen: stepping back day by day", screen.date == "2026-11-11" and screen.shown[0].name == "Old")
-	U.tap_key(KEY_LEFT)
-	t.check("lb screen: empty state text", screen.shown.is_empty() and screen.empty_label.visible
-		and screen.empty_label.text == "No Medium results for Tuesday 10 November 2026.", screen.empty_label.text)
-	for _i in 20:
-		U.tap_key(KEY_RIGHT)
-	t.check("lb screen: stepping stops at today", screen.date == "2026-11-23")
-	U.click_control(t, screen.tab_buttons[0])
-	t.check("lb screen: Easy tab", screen.difficulty == 0 and screen.shown.is_empty() and screen.empty_label.visible)
-	U.tap_key(KEY_2)
-	t.check("lb screen: key 2 -> Medium", screen.difficulty == 1 and screen.shown.size() == 1)
-	U.click_control(t, screen.all_time_button)
-	await _frames(t, 1)
 	var visible_rows: int = 0
 	for r in screen.rows:
 		if r.visible:
 			visible_rows += 1
-	t.check("lb screen: all-time top 10 across dates, with dates", screen.all_time and visible_rows == 10
-		and screen.shown[0].name == "Old" and (screen.row_cells[0][6] as Label).visible
-		and (screen.row_cells[0][6] as Label).text == "Wed 11 Nov"
-		and screen.next_button.disabled and screen.date_label.text == "All dates")
-	t.check("lb screen: a result below the top 10 gets a footer", screen.highlighted_row() == -1
-		and screen.footer_label.visible and screen.footer_label.text.begins_with("Your result: #13"),
-		screen.footer_label.text)
+	t.check("lb screen: one list per difficulty, best first, top 10 across days", visible_rows == 10
+		and screen.shown.size() == 10 and screen.shown[0] == old and screen.shown[1] == made[0])
+	t.check("lb screen: columns are #, date, score, time, mistakes, hints (no name)",
+		screen._header_cells[1].text == "Date" and screen._header_cells[2].text == "Score"
+		and not LeaderboardScreen.COLUMN_TITLES.has("Name")
+		and (screen.row_cells[0][LeaderboardScreen.DATE_COLUMN] as Label).text == "11/11"
+		and (screen.row_cells[1][2] as Label).text == "01:40")
+	t.check("lb screen: a result below the top 10 gets a footer with its rank and date",
+		screen.highlighted_row() == -1 and screen.footer_label.visible
+		and screen.footer_label.text == "Your result: #13  ·  23/11  ·  01:51", screen.footer_label.text)
 	var table_bottom: float = screen.footer_label.get_global_rect().end.y
 	t.check("lb screen: ten rows and the footer fit in 720 px", table_bottom < 712.0
-		and screen.rows[0].get_global_rect().position.y > screen.all_time_button.get_global_rect().end.y,
+		and screen.rows[0].get_global_rect().position.y > screen.streak_label.get_global_rect().end.y,
 		str(table_bottom))
-	screen.show_board(board, "2026-11-23", 1, "2026-11-23", true, made[2])
-	t.check("lb screen: highlight follows the entry in all-time", screen.highlighted_row() == 3
-		and not screen.footer_label.visible)
+	t.check("lb screen: no day stepper or all-time toggle", screen.find_child("PrevButton", true, false) == null
+		and screen.find_child("AllTimeButton", true, false) == null)
+	screen.show_board(board, "2026-11-23", 1, made[2])
+	var hl_box := screen.rows[3].get_theme_stylebox(&"panel") as StyleBoxFlat
+	t.check("lb screen: the highlighted entry's row", screen.highlighted_row() == 3
+		and not screen.footer_label.visible and hl_box.bg_color == UiTheme.palette.row_highlight)
+	t.check("lb screen: a result from another year shows its year",
+		Daily.numeric_date("2025-12-31", "2026-11-23") == "31/12/25" and Daily.numeric_date("2026-01-02", "2026-11-23") == "2/1")
+	U.click_control(t, screen.tab_buttons[0])
+	t.check("lb screen: Easy tab, empty state text", screen.difficulty == 0 and screen.shown.is_empty()
+		and screen.empty_label.visible and screen.empty_label.text == "No Easy results yet.", screen.empty_label.text)
+	U.tap_key(KEY_2)
+	t.check("lb screen: key 2 -> Medium", screen.difficulty == 1 and screen.shown.size() == 10)
+	U.tap_key(KEY_LEFT)
 	U.tap_key(KEY_A)
-	t.check("lb screen: A toggles back to the day", not screen.all_time)
+	t.check("lb screen: Left and A do nothing now", screen.difficulty == 1)
 	U.tap_key(KEY_ESCAPE)
 	t.check("lb screen: Esc asks to go back", backs[0] == 1)
 	screen.queue_free()
@@ -629,7 +613,7 @@ func _test_replay_guard(t: TestRunner) -> void:
 	await _frames(t, 2)
 	t.check("replay: clicking it opens that day's leaderboard, no generation", not main.generation.is_alive()
 		and main.current_screen() == main.leaderboard_screen and main.leaderboard_screen.highlighted_row() == 0
-		and main.leaderboard_screen.date == "2026-11-23")
+		and main.leaderboard_screen.difficulty == 0)
 	t.check("replay: still exactly one entry", main.leaderboard.entries.size() == 1
 		and not main.store.has_game("2026-11-23", 0))
 	await _free(t, main)
@@ -667,7 +651,6 @@ func _test_submit_recovery(t: TestRunner) -> void:
 	var good_path: String = main.leaderboard.path
 	U.write_text(dir.path_join("blocker"), "a file where a directory should be")
 	main.leaderboard.path = dir.path_join("blocker/leaderboard.json")
-	results.name_edit.unedit()
 	t.quietly(func() -> void: U.tap_key(KEY_ENTER))
 	await _frames(t, 1)
 	t.check("recovery: a failed leaderboard write keeps the results up with a message",
@@ -681,7 +664,6 @@ func _test_submit_recovery(t: TestRunner) -> void:
 		main.store.finished_at("2026-11-23", 1))
 	main.leaderboard.add(earlier)
 	main.leaderboard.save_file()
-	results.name_edit.unedit()
 	U.tap_key(KEY_ENTER)  # Enter submits even when the field isn't being edited
 	await _frames(t, 2)
 	t.check("recovery: retry after a half-finished save -> exactly one entry, marked submitted",
@@ -740,7 +722,7 @@ func _test_palette_swap(t: TestRunner) -> void:
 	var main: Main = await _spawn(t)
 	U.tap_key(KEY_1)
 	await _await_generation(t, main)
-	main.leaderboard_screen.show_board(main.leaderboard, today[0], 0, today[0])
+	main.leaderboard_screen.show_board(main.leaderboard, today[0], 0)
 	var light: Palette = Palette.light()
 	var old_colors: Dictionary = {}
 	var swapped := Palette.new()
