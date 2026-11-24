@@ -287,6 +287,10 @@ func _test_full_flow(t: TestRunner) -> void:
 	t.check("flow: entry and submitted flag persisted", board.entries.size() == 1
 		and board.entries[0].score_s == resumed.score_seconds() and board.entries[0].finished_at == now[0]
 		and st.is_submitted("2026-11-23", 1) and board.entries[0].name == "Player")
+	var back_r: Rect2 = lb.back_button.get_global_rect()
+	t.check("flow: leaderboard Back is a square \"<\" icon button", lb.back_button.text == ""
+		and lb.back_button.icon_kind == IconButton.Icon.BACK and lb.back_button.tooltip_text == "Back"
+		and is_equal_approx(back_r.size.x, back_r.size.y), str(back_r))
 	U.click_control(t, lb.back_button)
 	await _frames(t, 2)
 	t.check("flow: back on the title, card Solved with rank", main.current_screen() == title

@@ -38,7 +38,6 @@ const BACK_TOP: float = -336.0
 const BACK_X: float = 18.0
 # Portrait: space from the safe area's edges; Back beside the title.
 const PORTRAIT_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
-const PORTRAIT_BACK_WIDTH: float = 100.0
 # Controls (raised to the layout's tap target).
 const TAB_SIZE: Vector2 = Vector2(150.0, 46.0)
 ## Height of the streak line (raised to the tap target like the old day row,
@@ -56,7 +55,8 @@ var highlight: Leaderboard.Entry = null
 ## The entries on show, best first.
 var shown: Array[Leaderboard.Entry] = []
 
-var back_button: Button
+## The square "<" Back button (same as the game screen's).
+var back_button: IconButton
 var tab_buttons: Array[Button] = []
 ## "Streak: 3 in a row  ·  Best: 7" for the selected difficulty.
 var streak_label: Label
@@ -89,7 +89,11 @@ func _ready() -> void:
 	add_child(_background)
 
 	# Back and the block are placed by _relayout().
-	back_button = _button("BackButton", "Back", self)
+	back_button = IconButton.new()
+	back_button.name = "BackButton"
+	back_button.focus_mode = Control.FOCUS_NONE
+	back_button.set_symbol(IconButton.Icon.BACK, "Back")
+	add_child(back_button)
 	back_button.pressed.connect(go_back)
 
 	# In landscape a 720-tall block centred vertically, so a taller window
@@ -175,8 +179,8 @@ func _relayout() -> void:
 		return
 	var portrait: bool = layout.is_portrait()
 	var area: Rect2 = layout.content_rect(Rect2(Vector2.ZERO, size))
-	var back_size: Vector2 = layout.target_size(Vector2(PORTRAIT_BACK_WIDTH, UiTheme.NAV_BUTTON_SIZE.y)
-		if portrait else UiTheme.NAV_BUTTON_SIZE)
+	var back_side: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
+	var back_size := Vector2(back_side, back_side)
 	if portrait:
 		# The block starts at the top of the safe area, Back beside the title.
 		_column.anchor_top = 0.0
@@ -209,7 +213,7 @@ func _relayout() -> void:
 	back_button.custom_minimum_size = back_size
 	for b: Button in tab_buttons:
 		b.custom_minimum_size = layout.target_size(TAB_SIZE)
-	for b: Button in [back_button] + tab_buttons:
+	for b: Button in tab_buttons:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
 	streak_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
 	streak_label.custom_minimum_size.y = layout.target(STREAK_HEIGHT)
