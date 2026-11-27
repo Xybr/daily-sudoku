@@ -83,9 +83,11 @@ const FOCUS_RING_GROW: float = 5.0
 # Title, results, leaderboard, Back confirmation.
 const SCREEN_TITLE_FONT_SIZE: int = 44
 const SUBTITLE_FONT_SIZE: int = 22
-const CARD_SIZE: Vector2 = Vector2(300.0, 230.0)
-const CARD_GAP: float = 32.0
-const CARD_TITLE_FONT_SIZE: int = 34
+## Five cards side by side fit the 1280-wide landscape design.
+const CARD_SIZE: Vector2 = Vector2(226.0, 230.0)
+const CARD_GAP: float = 16.0
+## "Grandmaster" fits a landscape card (and the portrait name column).
+const CARD_TITLE_FONT_SIZE: int = 28
 const CARD_STATUS_FONT_SIZE: int = 22
 const CARD_DETAIL_FONT_SIZE: int = 16
 ## Back / Leaderboard / tab buttons.

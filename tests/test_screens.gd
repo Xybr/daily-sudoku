@@ -186,8 +186,10 @@ func _test_full_flow(t: TestRunner) -> void:
 	var title: TitleScreen = main.title_screen
 	t.check("flow: the app opens on the title", main.current_screen() == title)
 	t.check("flow: title shows today's date", title.date_label.text == "Monday 23 November 2026", title.date_label.text)
-	t.check("flow: three cards, all Not started", title.cards.size() == 3 and title.card_statuses[0].text == "Not started"
-		and title.card_statuses[1].text == "Not started" and title.card_statuses[2].text == "Not started")
+	var all_new: bool = title.cards.size() == 5
+	for l: Label in title.card_statuses:
+		all_new = all_new and l.text == "Not started"
+	t.check("flow: five cards, all Not started", all_new)
 	var no_focus: bool = true
 	for b: Button in title.cards + [title.leaderboard_button]:
 		if b.focus_mode != Control.FOCUS_NONE:

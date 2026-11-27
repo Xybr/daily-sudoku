@@ -32,6 +32,9 @@ const G := preload("res://scripts/sudoku_grid.gd")
 ## on the dev machine: typical Hard is ~0.3 s, the slowest day in a year
 ## ~1.6 s, and the (practically unreachable) cap ~4 s. The cap is generous on
 ## purpose: a slow, rare day beats shipping a wrongly-graded fallback.
+## Expert and Grandmaster (15-day samples) hit about 8% and 4% per attempt:
+## averages 0.2 s and 0.4 s, worst ~1.1 s; running out stays a
+## 1-in-tens-of-thousands-of-days event for Grandmaster.
 const MAX_ATTEMPTS: int = 250
 ## Further attempts allowed only while every state so far was ungradable.
 const MAX_EXTRA_ATTEMPTS: int = 1000

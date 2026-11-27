@@ -3,7 +3,7 @@
 ## Goals
 - A daily Sudoku game in 2D, Godot 4.7, GDScript only, no imported assets (Godot's default font, `StyleBoxFlat`s, `_draw`).
 - Mouse and keyboard only for v1. Stage 6 adds Android phones (touch, portrait and landscape); Stage 7 the Android export; Stage 8 the iOS / iPadOS export.
-- Three daily puzzles: **Easy / Medium / Hard**. Each one comes from a seed built from the local date and the difficulty, so the same date always gives the same three puzzles.
+- Five daily puzzles: **Easy / Medium / Hard / Expert / Grandmaster** (Expert and Grandmaster added later at the user's request). Each one comes from a seed built from the local date and the difficulty, so the same date always gives the same puzzles.
 - Each puzzle is timed, and each difficulty has its own **local** leaderboard (saved on this machine; no names, since one player plays each daily once).
 - Clean, modern look in a light theme and a dark theme that follows the OS light / dark mode (a toggle in Stage 5, automatic since Stage 8). Numbers must be easy to read. Window is 1280x720 with `canvas_items` stretch and the `expand` aspect (Stage 5).
 
@@ -76,7 +76,7 @@
 
 ### Daily flow, saving, leaderboard
 - **Dates** follow the OS locale. US-style regions (`en_US`, `es_US`, US territories, the Philippines) show month first: "Monday, November 23, 2026", "Nov 23, 2026" in the game HUD, "Sun, Nov 22" in lists. Every other locale shows day first: "Monday 23 November 2026", "23 Nov 2026", "Sun 22 Nov". Puzzle seeds and saved files always use ISO `YYYY-MM-DD`. The test runner pins day first.
-- **Title screen**: today's date and three difficulty cards. Each card shows its state: *Not started*, *In progress — mm:ss*, or *Solved — mm:ss (rank #n)*. There is also a Leaderboard button.
+- **Title screen**: today's date and five difficulty cards (landscape: side by side, 226 wide; portrait: stacked rows 82 tall). Each card shows its state: *Not started*, *In progress — mm:ss*, or *Solved — mm:ss (rank #n)*. There is also a Leaderboard button.
 - **Progress is saved** (`user://save.json`) after every move and on pause or quit: board state, elapsed time, mistakes, hints and undo history. Re-opening today's puzzle resumes it. A puzzle's date is fixed when it is started, so playing past midnight still finishes the earlier day's puzzle.
 - A solved daily can't be replayed for a time. Its card opens a read-only view of the solved board.
 - **Results screen**: final time with its breakdown (elapsed, mistakes × 30 s, hints × 60 s), Later and Save result; no name entry (user decision, with the simplified leaderboard). After saving, the leaderboard opens on that difficulty with the new entry highlighted.
@@ -176,10 +176,12 @@
 ### Puzzle generation
 - Seed = hash of `"YYYY-MM-DD:difficulty"` into a `RandomNumberGenerator`. Every random choice goes through that RNG (own Fisher-Yates; never the global RNG or `Array.shuffle()`), so a given date always produces the same puzzle.
 - Steps: build a complete grid by randomized backtracking, then remove cells in RNG order, keeping each removal only if the puzzle still has **exactly one solution** (the solver stops counting at 2). Removal also stops at the clue floor for the difficulty.
-- **Grading** uses a human-style logic solver with these techniques: naked single, hidden single, locked candidates (pointing/claiming), naked pair/triple, hidden pair/triple, X-wing.
+- **Grading** uses a human-style logic solver with these techniques: naked single, hidden single, locked candidates (pointing/claiming), naked pair/triple, hidden pair/triple, X-wing; then, for Expert and Grandmaster, swordfish, XY-wing, XYZ-wing, jellyfish and XY-chain. The later techniques are appended and only tried when every earlier one is stuck, so Easy / Medium / Hard puzzles grade (and generate) exactly as before; the golden-puzzle tests confirm it.
   - **Easy**: solvable with singles only, 36–40 clues.
   - **Medium**: needs at least one of locked candidates or naked/hidden pairs (singles alone stall), and nothing harder than pairs. 29–34 clues.
   - **Hard**: 25–28 clues, and either needs triples or X-wing, or has at least **2 stall episodes**. A stall episode is a run of non-single steps between single placements, meaning a point where singles get stuck. This replaced an earlier "3 non-single steps" rule, which let one stuck point count as several. Must still be fully solvable with the technique set above, so the player never has to guess.
+  - **Expert**: 22–28 clues; needs a swordfish, XY-wing or XYZ-wing, or a single chain / jellyfish with fewer than 3 advanced steps in all.
+  - **Grandmaster**: 21–27 clues; needs an XY-chain or jellyfish and at least **3 advanced steps** (swordfish onwards) in all, so one lucky chain isn't enough.
   - A shipped daily puzzle is never ungraded. A fallback puzzle shows and records its actual grade.
 - If an attempt misses its grade, try again with the next RNG state, up to a bounded number of attempts. If none fit, take the closest attempt that has a unique solution. This stays deterministic.
 - Generation runs on a `Thread` behind a "Preparing puzzle…" state. The generated puzzle is stored in the save file, so each one is generated once per date. Target: < 2 s per puzzle on desktop.
@@ -201,7 +203,7 @@
 | Move the title selection | — | arrows (nearest item), Tab / Shift+Tab (in order, wrapping) |
 | Leaderboard (title) | Leaderboard button | L |
 | Dark / light theme | follows the OS (no in-game control) | — |
-| Leaderboard: difficulty tab | tab buttons | 1 / 2 / 3, Tab / Shift+Tab, Down / Up |
+| Leaderboard: difficulty tab | tab buttons (landscape one row of five; portrait rows of three) | 1-5, Tab / Shift+Tab, Down / Up |
 | Back (leaderboard) | Back | Esc |
 | Touch (phones) | a tap is a click (emulated mouse) | — |
 | Android back button (same as Esc) | game: Back flow (Stay on the dialog, Continue on a solved game) · results: Later · leaderboard: title · title: cancel preparing, else quit | — |
@@ -287,6 +289,7 @@ Each stage runs this gauntlet before the next stage may start (same method as `.
 5. The gate also runs Godot headless (`D:\Games\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`, v4.7.2) from `C:\Users\mdyer\OneDrive\Dev\Godot`: `--headless --path sudoku --import`, `--headless --path sudoku --script res://tests/run_tests.gd`, and `--headless --path sudoku --quit-after 600`. Visual changes are also checked by rendering frames with `--write-movie` from a temporary harness (which must release every input it presses, and is deleted afterwards). All must exit 0 with no errors in the output.
 
 ## Status
+- [x] Expert and Grandmaster difficulties (user request): five techniques appended to the logic solver, grades and clue ranges above; existing dailies unchanged (golden puzzles). Title cards and leaderboard tabs resized / wrapped to fit five; keys 1-5. Saved Expert / Grandmaster puzzles load (Puzzle.from_dict grade bound). 1583/1583 tests pass, incl. a unit test per technique and sound traces of generated Expert / Grandmaster puzzles.
 - [x] Simplified leaderboard (user decisions): one list per difficulty, best first, top 10 across all days; columns #, Date ("11/23"), Score, Time, Mistakes, Hints; no Name column, day stepper or all-time toggle. The results screen no longer asks for a name. Leaderboard file format unchanged. 1537/1537 tests pass. Checked in the iOS simulator (portrait and landscape, a last-year date shows "12/30/25"). iOS build 9.
 - [x] Daily streaks on the leaderboard (per difficulty, current and best). 1590/1590 tests pass (counting rules incl. month / year ends and a future-dated result, text, the flow, and the longest line fitting a two-notch landscape phone). Checked in the iOS simulator in portrait and landscape with sample data. iOS build 8.
 - [x] Game screen top row: Back is a drawn "<" chevron and Pause / Resume a drawn two-bars / play-triangle button (`IconButton`, colours from the button's font colours, tooltip and accessibility name carry the word). Both are square and share the title's row: portrait top bar Back · title · Pause; landscape Back left of the board, Pause right of the right column. Pause is hidden in REVIEW. 1574/1574 tests pass; checked in the iOS simulator (portrait, paused, landscape).

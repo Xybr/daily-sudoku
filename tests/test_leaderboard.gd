@@ -167,7 +167,7 @@ func _test_bad_files(t: TestRunner) -> void:
 		and U.read_text(path + ".bad") == "{\"version\": 7, \"entries\": []}")
 	var good: Dictionary = _entry("Ok", "2026-11-23", 0, 100).to_dict()
 	var entries: Array = [good]
-	for change: Array in [["name", 5], ["date", "2026-02-30"], ["difficulty", "expert"], ["score_s", -1],
+	for change: Array in [["name", 5], ["date", "2026-02-30"], ["difficulty", "master"], ["score_s", -1],
 			["mistakes", 1.5], ["finished_at", "x"]]:
 		var bad: Dictionary = good.duplicate()
 		bad[change[0]] = change[1]

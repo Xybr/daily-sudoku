@@ -24,6 +24,10 @@ const GOLDEN: Array = [
 		"521934876468725139379618245695247381287193564143586927752861493814379652936452718"],
 	[".......3.2....5..87..9..4.1...2..84.8.5.1....4..5.61...6..5.9....4.3..8...1.6...7",
 		"649871532213645798758923461136297845825314679497586123362758914574139286981462357"],
+	[".7....39.65.7....4............3....7.9..8.5...6.1.743.8....69.1.....1....26..4...",
+		"472618395659723184381945672514369827793482516268157439835276941947531268126894753"],
+	["28....9.....3....5.9..4.....652.1..9..15....6..9.8....4....8162....7....6..4.3...",
+		"283165947174329685596847213865231479721594836349786521437958162918672354652413798"],
 ]
 
 ## Generated puzzles shared by several tests: "date:difficulty" -> Puzzle.
@@ -129,7 +133,7 @@ func _test_fallback(t: TestRunner) -> void:
 func _test_invalid_difficulty(t: TestRunner) -> void:
 	# Each call reports the bad input with push_error; silenced here.
 	var results: Array = t.quietly(func() -> Array:
-		return [SudokuGenerator.generate(1, 3), SudokuGenerator.generate(1, -1),
+		return [SudokuGenerator.generate(1, 5), SudokuGenerator.generate(1, -1),
 				SudokuGenerator.generate_daily("2026-01-01", 7)])
 	t.check("invalid difficulty: generate and generate_daily return null",
 			results[0] == null and results[1] == null and results[2] == null)
@@ -203,6 +207,12 @@ func _test_serialization(t: TestRunner) -> void:
 	for c in corrupt:
 		if Puzzle.from_dict(c) == null:
 			rejected += 1
+	var gm: Puzzle = _daily(GOLDEN_DATE, Daily.Difficulty.GRANDMASTER)
+	var gm_parsed: Variant = JSON.parse_string(JSON.stringify(gm.to_dict()))
+	var gm_back: Puzzle = Puzzle.from_dict(gm_parsed) if gm_parsed is Dictionary else null
+	t.check("serialize: a Grandmaster puzzle round trips", gm_back != null
+			and gm_back.difficulty == Daily.Difficulty.GRANDMASTER and gm_back.grade == Daily.Difficulty.GRANDMASTER
+			and gm_back.techniques == gm.techniques)
 	t.check("serialize: corrupt data rejected (%d/%d)" % [rejected, corrupt.size()], rejected == corrupt.size())
 	t.check("serialize: empty dict rejected", Puzzle.from_dict({}) == null)
 
@@ -231,7 +241,7 @@ func _test_thread_matches(t: TestRunner) -> void:
 ## to the generator's, and the logic solver alone reaches that solution.
 ## Prints timing, clue and stall distributions.
 func _test_sample(t: TestRunner, days: int) -> void:
-	print("generator sample: %d dates x 3 difficulties from %s" % [days, SAMPLE_START])
+	print("generator sample: %d dates x %d difficulties from %s" % [days, Daily.DIFFICULTIES.size(), SAMPLE_START])
 	var all_trace_steps := PackedInt32Array()
 	all_trace_steps.resize(LogicSolver.Technique.size())
 	all_trace_steps.fill(0)
@@ -312,12 +322,14 @@ func _test_sample(t: TestRunner, days: int) -> void:
 		t.check("sample %s: max generation time %s under the %s limit" % [key, TestUtil.ms(max_us),
 				TestUtil.ms(TIME_LIMIT_USEC)], max_us < TIME_LIMIT_USEC)
 	print("  trace steps per technique (all difficulties) %s" % str(all_trace_steps))
-	# The 30-day gate sample is known to need every technique; a shorter run
-	# may legitimately miss the rare ones (X-wing, hidden triple).
+	# The 30-day gate sample is known to need every technique except the
+	# jellyfish (real puzzles almost never need one; its unit test in
+	# test_solver covers it); a shorter run may legitimately miss the rare
+	# ones (X-wing, hidden triple).
 	if days >= 30:
 		var unused: int = 0
-		for n in all_trace_steps:
-			if n == 0:
+		for k in all_trace_steps.size():
+			if all_trace_steps[k] == 0 and k != LogicSolver.Technique.JELLYFISH:
 				unused += 1
 		t.check("sample: every technique exercised on real puzzles", unused == 0, str(all_trace_steps))
 

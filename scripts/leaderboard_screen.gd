@@ -1,6 +1,6 @@
 class_name LeaderboardScreen
 extends Control
-## The leaderboard: tabs for Easy / Medium / Hard, the selected difficulty's
+## The leaderboard: a tab per difficulty (Easy to Grandmaster), the selected difficulty's
 ## streak (Leaderboard.streak(): days in a row with a result, current and
 ## best), and that difficulty's best Leaderboard.TOP_N results across all
 ## days (rank, date, score, time, mistakes, hints). One player plays each
@@ -11,13 +11,14 @@ extends Control
 ##
 ## Keys (while visible; a hint line at the bottom lists them): Esc back;
 ## Tab / Shift+Tab and Down / Up next / previous difficulty tab (wrapping);
-## 1 / 2 / 3 pick a tab. The selected tab shows the active look, which is the
+## 1-5 pick a tab. The selected tab shows the active look, which is the
 ## keyboard selection here. Buttons never take Godot keyboard focus.
 ##
 ## Layout (apply_layout()): landscape is a 720-tall block centred vertically
 ## with Back at its top left. Portrait fits 540 wide without smaller text:
 ## the block starts at the top and the table drops Mistakes and Hints for a
-## compact "M/H" (mistakes / hints) column. Content stays inside the safe
+## compact "M/H" (mistakes / hints) column, and the tabs wrap to rows of
+## PORTRAIT_TAB_COLUMNS. Content stays inside the safe
 ## area. On phones and tablets the key hint line is hidden.
 
 signal back_requested
@@ -40,13 +41,15 @@ const BACK_X: float = 18.0
 const PORTRAIT_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
 # Controls (raised to the layout's tap target).
 const TAB_SIZE: Vector2 = Vector2(150.0, 46.0)
+## Tabs per row in portrait (landscape fits them all in one).
+const PORTRAIT_TAB_COLUMNS: int = 3
 ## Height of the streak line (raised to the tap target like the old day row,
 ## so the block keeps its rhythm).
 const STREAK_HEIGHT: float = 44.0
 # Spacing.
 const BLOCK_GAP: int = 12
 const ROW_GAP: int = 10
-const KEYS_TEXT: String = "Tab, Up / Down or 1 / 2 / 3: difficulty  ·  Esc: back"
+const KEYS_TEXT: String = "Tab, Up / Down or 1-5: difficulty  ·  Esc: back"
 
 var board: Leaderboard
 var today: String = ""
@@ -76,7 +79,7 @@ var _title: Label
 var _header_cells: Array[Label] = []
 var _table: PanelContainer
 var _column: VBoxContainer
-var _tabs_row: HBoxContainer
+var _tabs_row: HFlowContainer
 
 
 func _ready() -> void:
@@ -115,7 +118,15 @@ func _ready() -> void:
 	_title.add_theme_font_size_override(&"font_size", UiTheme.SCREEN_TITLE_FONT_SIZE - 4)
 	column.add_child(_title)
 
-	var tabs := _row(column, ROW_GAP)
+	var tabs_center := CenterContainer.new()
+	tabs_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(tabs_center)
+	var tabs := HFlowContainer.new()
+	tabs.alignment = FlowContainer.ALIGNMENT_CENTER
+	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tabs.add_theme_constant_override(&"h_separation", ROW_GAP)
+	tabs.add_theme_constant_override(&"v_separation", ROW_GAP)
+	tabs_center.add_child(tabs)
 	_tabs_row = tabs
 	for d: int in Daily.DIFFICULTIES:
 		var b: Button = _button("Tab" + Daily.display_name(d), Daily.display_name(d), tabs)
@@ -211,8 +222,13 @@ func _relayout() -> void:
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	back_button.custom_minimum_size = back_size
+	# The flow's width sets how many tabs share a row (a short last row is
+	# centred).
+	var tab_size: Vector2 = layout.target_size(TAB_SIZE)
+	var per_row: int = PORTRAIT_TAB_COLUMNS if portrait else tab_buttons.size()
+	_tabs_row.custom_minimum_size.x = per_row * tab_size.x + (per_row - 1) * ROW_GAP
 	for b: Button in tab_buttons:
-		b.custom_minimum_size = layout.target_size(TAB_SIZE)
+		b.custom_minimum_size = tab_size
 	for b: Button in tab_buttons:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
 	streak_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))

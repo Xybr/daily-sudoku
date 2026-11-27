@@ -3,17 +3,18 @@ extends RefCounted
 ## Daily puzzle identity: date strings, difficulty parameters and the seed for
 ## a (date, difficulty) pair. Pure and static; safe from any thread.
 
-enum Difficulty { EASY, MEDIUM, HARD }
+enum Difficulty { EASY, MEDIUM, HARD, EXPERT, GRANDMASTER }
 
-const DIFFICULTIES: Array[int] = [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD]
+const DIFFICULTIES: Array[int] = [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD, Difficulty.EXPERT,
+	Difficulty.GRANDMASTER]
 
 ## Lower-case keys used in seeds (and later in save files). Never change these:
 ## doing so changes every daily puzzle.
-const KEYS: Array[String] = ["easy", "medium", "hard"]
-const NAMES: Array[String] = ["Easy", "Medium", "Hard"]
+const KEYS: Array[String] = ["easy", "medium", "hard", "expert", "grandmaster"]
+const NAMES: Array[String] = ["Easy", "Medium", "Hard", "Expert", "Grandmaster"]
 ## Clue count range [min, max] per difficulty (PLAN.md).
-const CLUE_MIN: Array[int] = [36, 29, 25]
-const CLUE_MAX: Array[int] = [40, 34, 28]
+const CLUE_MIN: Array[int] = [36, 29, 25, 22, 21]
+const CLUE_MAX: Array[int] = [40, 34, 28, 28, 27]
 
 ## Index = Time.Weekday (0 = Sunday) / month - 1.
 const WEEKDAY_NAMES: Array[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -181,7 +182,7 @@ static func clue_max(difficulty: int) -> int:
 
 
 static func is_valid_difficulty(difficulty: int) -> bool:
-	return difficulty >= Difficulty.EASY and difficulty <= Difficulty.HARD
+	return difficulty >= Difficulty.EASY and difficulty <= Difficulty.GRANDMASTER
 
 
 ## The string a puzzle's seed is derived from, e.g. "2026-11-23:medium".

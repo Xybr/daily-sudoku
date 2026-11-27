@@ -220,7 +220,12 @@ func _test_difficulty_params(t: TestRunner) -> void:
 	t.check("daily: clue ranges per PLAN.md",
 			Daily.clue_min(Daily.Difficulty.EASY) == 36 and Daily.clue_max(Daily.Difficulty.EASY) == 40
 			and Daily.clue_min(Daily.Difficulty.MEDIUM) == 29 and Daily.clue_max(Daily.Difficulty.MEDIUM) == 34
-			and Daily.clue_min(Daily.Difficulty.HARD) == 25 and Daily.clue_max(Daily.Difficulty.HARD) == 28)
+			and Daily.clue_min(Daily.Difficulty.HARD) == 25 and Daily.clue_max(Daily.Difficulty.HARD) == 28
+			and Daily.clue_min(Daily.Difficulty.EXPERT) == 22 and Daily.clue_max(Daily.Difficulty.EXPERT) == 28
+			and Daily.clue_min(Daily.Difficulty.GRANDMASTER) == 21 and Daily.clue_max(Daily.Difficulty.GRANDMASTER) == 27)
+	t.check("daily: new difficulty keys and names", Daily.key(Daily.Difficulty.EXPERT) == "expert"
+			and Daily.key(Daily.Difficulty.GRANDMASTER) == "grandmaster"
+			and Daily.display_name(Daily.Difficulty.GRANDMASTER) == "Grandmaster" and Daily.DIFFICULTIES.size() == 5)
 	t.check("daily: names", Daily.display_name(Daily.Difficulty.HARD) == "Hard" and Daily.key(Daily.Difficulty.EASY) == "easy")
-	t.check("daily: valid difficulty", Daily.is_valid_difficulty(2) and not Daily.is_valid_difficulty(3)
+	t.check("daily: valid difficulty", Daily.is_valid_difficulty(4) and not Daily.is_valid_difficulty(5)
 			and not Daily.is_valid_difficulty(-1))

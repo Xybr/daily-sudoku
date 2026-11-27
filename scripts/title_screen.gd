@@ -9,7 +9,7 @@ extends Control
 ## While a puzzle is being prepared its card says so; the other cards are
 ## disabled, and clicking that card again or pressing Esc cancels.
 ##
-## Keys (while visible): 1 / 2 / 3 open Easy / Medium / Hard, L opens the
+## Keys (while visible): 1-5 open Easy / Medium / Hard / Expert / Grandmaster, L opens the
 ## leaderboard, Esc cancels preparing. Arrows and Tab /
 ## Shift+Tab move a drawn selection ring between the enabled items (cards,
 ## earlier dailies, Leaderboard); Enter / Space activate it.
@@ -30,25 +30,29 @@ signal cancel_requested
 
 const NO_PREPARING: int = -1
 
-const KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard"
-const PORTRAIT_KEYS_TEXT: String = "1 / 2 / 3 open a puzzle  ·  L leaderboard\narrows or Tab, Enter to choose"
+const KEYS_TEXT: String = "1-5 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard"
+const PORTRAIT_KEYS_TEXT: String = "1-5 open a puzzle  ·  L leaderboard\narrows or Tab, Enter to choose"
 const BOTTOM_BUTTON_WIDTH: float = 220.0
 # Spacing (landscape / portrait).
 const COLUMN_GAP: int = 18
 const PORTRAIT_COLUMN_GAP: int = 12
-const PORTRAIT_CARD_GAP: int = 12
+const PORTRAIT_CARD_GAP: int = 8
 const EARLIER_GAP: int = 12
 const PORTRAIT_EARLIER_GAP: int = 8
 const BOTTOM_GAP: int = 16
 ## Between the lines inside a card.
 const CARD_LINE_GAP: int = 10
+## Portrait: tighter lines and padding, so five rows fit with phone-size text.
+const PORTRAIT_CARD_LINE_GAP: int = 2
+const CARD_PADDING: float = 20.0
+const PORTRAIT_CARD_PADDING: float = 10.0
 ## Extra space between the date and the cards.
 const CARDS_SPACER: float = 14.0
 # Portrait: cards stacked, each a row (name | status and detail).
 const PORTRAIT_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
-const PORTRAIT_CARD_HEIGHT: float = 120.0
+const PORTRAIT_CARD_HEIGHT: float = 82.0
 const PORTRAIT_CARD_MAX_WIDTH: float = 560.0
-const PORTRAIT_CARD_HEAD_WIDTH: float = 150.0
+const PORTRAIT_CARD_HEAD_WIDTH: float = 190.0
 const PORTRAIT_BOTTOM_BUTTON_WIDTH: float = 200.0
 
 ## Index = Daily.Difficulty.
@@ -56,7 +60,7 @@ var cards: Array[Button] = []
 var card_names: Array[Label] = []
 var card_statuses: Array[Label] = []
 var card_details: Array[Label] = []
-## The small "1" / "2" / "3" key label on each card.
+## The small "1" to "5" key label on each card.
 var card_keys: Array[Label] = []
 var leaderboard_button: Button
 ## The item under the keyboard selection ring (a card, an earlier daily, the
@@ -90,6 +94,7 @@ var _ring: Control
 ## Per card: the inner box (vertical in landscape) and its two halves.
 var _card_boxes: Array[BoxContainer] = []
 var _card_heads: Array[VBoxContainer] = []
+var _card_bodies: Array[VBoxContainer] = []
 
 
 func _ready() -> void:
@@ -205,6 +210,11 @@ func _relayout() -> void:
 		cards[i].size_flags_horizontal = Control.SIZE_SHRINK_CENTER if portrait else Control.SIZE_FILL
 		_card_boxes[i].vertical = not portrait
 		_card_heads[i].custom_minimum_size.x = PORTRAIT_CARD_HEAD_WIDTH if portrait else 0.0
+		_card_boxes[i].set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE,
+			int(PORTRAIT_CARD_PADDING if portrait else CARD_PADDING))
+		var gap: int = PORTRAIT_CARD_LINE_GAP if portrait else CARD_LINE_GAP
+		for c: BoxContainer in [_card_heads[i], _card_bodies[i]]:
+			c.add_theme_constant_override(&"separation", gap)
 		card_keys[i].visible = layout.shows_key_hints()
 		for l: Label in [card_keys[i], card_details[i]]:
 			l.add_theme_font_size_override(&"font_size", detail_font)
@@ -265,7 +275,7 @@ func _make_card(difficulty: int) -> Button:
 	# the head (key, name) beside the body (status, detail).
 	var box := BoxContainer.new()
 	box.vertical = true
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 20)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(CARD_PADDING))
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override(&"separation", CARD_LINE_GAP)
@@ -287,12 +297,15 @@ func _make_card(difficulty: int) -> Button:
 	var title := _label(Daily.display_name(difficulty), UiTheme.CARD_TITLE_FONT_SIZE)
 	head.add_child(title)
 	var status := _label("", UiTheme.CARD_STATUS_FONT_SIZE)
+	# "In progress — 16:22" is wider than a landscape card: wrap it.
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(status)
 	var detail := _label("", UiTheme.CARD_DETAIL_FONT_SIZE)
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(detail)
 	_card_boxes.append(box)
 	_card_heads.append(head)
+	_card_bodies.append(body)
 	cards.append(card)
 	card_names.append(title)
 	card_statuses.append(status)

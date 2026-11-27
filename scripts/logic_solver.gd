@@ -15,6 +15,11 @@ const G := preload("res://scripts/sudoku_grid.gd")
 
 ## Techniques in the order they are tried (simplest first). Indices at or
 ## above LOCKED_CANDIDATES are "non-single" techniques.
+##
+## Append only: SWORDFISH and later were added for Expert and Grandmaster.
+## Because they are tried after every older technique, a puzzle the older set
+## solves takes exactly the same steps (and grade) as before, so no existing
+## Easy / Medium / Hard daily changes.
 enum Technique {
 	NAKED_SINGLE,
 	HIDDEN_SINGLE,
@@ -24,7 +29,21 @@ enum Technique {
 	NAKED_TRIPLE,
 	HIDDEN_TRIPLE,
 	X_WING,
+	SWORDFISH,
+	XY_WING,
+	XYZ_WING,
+	JELLYFISH,
+	XY_CHAIN,
 }
+
+## The first technique that makes a puzzle Expert / Grandmaster.
+const EXPERT_FIRST: int = Technique.SWORDFISH
+const GRANDMASTER_FIRST: int = Technique.JELLYFISH
+## Grandmaster also needs at least this many advanced steps (techniques from
+## EXPERT_FIRST on) in all; with fewer, a chain puzzle grades EXPERT.
+const GRANDMASTER_MIN_ADVANCED: int = 3
+## Longest XY-chain searched (cells); keeps the search bounded.
+const MAX_CHAIN_CELLS: int = 12
 
 ## Grade value for a puzzle the logic solver cannot finish.
 const UNGRADED: int = -1
@@ -62,6 +81,13 @@ class Report extends RefCounted:
 	func non_single_steps() -> int:
 		var n: int = 0
 		for t in range(Technique.LOCKED_CANDIDATES, Technique.size()):
+			n += steps[t]
+		return n
+
+	## Steps of the Expert / Grandmaster techniques (EXPERT_FIRST onwards).
+	func advanced_steps() -> int:
+		var n: int = 0
+		for t in range(LogicSolver.EXPERT_FIRST, Technique.size()):
 			n += steps[t]
 		return n
 
@@ -123,6 +149,10 @@ static func analyze(grid: PackedInt32Array) -> Report:
 
 ## Grade a puzzle from its logic report and clue count (PLAN.md). Returns a
 ## Daily.Difficulty value, or UNGRADED if the techniques cannot solve it.
+## - GRANDMASTER: needs a jellyfish or an XY-chain, and at least
+##   GRANDMASTER_MIN_ADVANCED advanced steps (swordfish onwards) in all.
+## - EXPERT: any other puzzle that needs an advanced technique (swordfish,
+##   XY-wing, XYZ-wing, or a lone chain / jellyfish).
 ## - EASY: singles only.
 ## - HARD: at most Daily.clue_max(HARD) clues and either a triple / X-wing
 ##   or at least HARD_MIN_STALLS stall episodes. A triple or X-wing with more
@@ -132,6 +162,10 @@ static func analyze(grid: PackedInt32Array) -> Report:
 static func grade(report: Report, clues: int) -> int:
 	if not report.solved:
 		return UNGRADED
+	if report.hardest() >= GRANDMASTER_FIRST and report.advanced_steps() >= GRANDMASTER_MIN_ADVANCED:
+		return Daily.Difficulty.GRANDMASTER
+	if report.hardest() >= EXPERT_FIRST:
+		return Daily.Difficulty.EXPERT
 	if report.hardest() >= Technique.NAKED_TRIPLE:
 		return Daily.Difficulty.HARD
 	if report.non_single_steps() == 0:
@@ -180,6 +214,16 @@ func _apply(technique: int) -> bool:
 			return _hidden_subset(3)
 		Technique.X_WING:
 			return _x_wing()
+		Technique.SWORDFISH:
+			return _fish(3)
+		Technique.XY_WING:
+			return _xy_wing()
+		Technique.XYZ_WING:
+			return _xyz_wing()
+		Technique.JELLYFISH:
+			return _fish(4)
+		Technique.XY_CHAIN:
+			return _xy_chain()
 	return false
 
 
@@ -514,4 +558,176 @@ func _x_wing() -> bool:
 								changed = true
 					if changed:
 						return true
+	return false
+
+
+## Swordfish (size 3) / jellyfish (size 4), on rows then on columns: `size`
+## base lines where a digit has 2..size places, all within `size` cross
+## lines; the digit leaves those cross lines everywhere else.
+func _fish(size: int) -> bool:
+	var pos: PackedInt32Array = _unit_positions()
+	for by_rows: bool in [true, false]:
+		var first_unit: int = G.ROW_UNIT if by_rows else G.COL_UNIT
+		for d0 in 9:
+			var lines := PackedInt32Array()
+			for l in 9:
+				var pc: int = G.POPCOUNT[pos[(first_unit + l) * 9 + d0]]
+				if pc >= 2 and pc <= size:
+					lines.append(l)
+			if lines.size() < size:
+				continue
+			if _fish_pick(pos, first_unit, d0, size, lines, 0, 0, 0, 0, by_rows):
+				return true
+	return false
+
+
+## Choose base lines (bit mask `chosen`, `count` of them) from `lines[from..]`
+## with cross-line union `cover`; at `size` lines, eliminate.
+func _fish_pick(pos: PackedInt32Array, first_unit: int, d0: int, size: int, lines: PackedInt32Array,
+		from: int, count: int, chosen: int, cover: int, by_rows: bool) -> bool:
+	if count == size:
+		if G.POPCOUNT[cover] != size:
+			return false
+		var changed: bool = false
+		for cross in 9:
+			if (cover & (1 << cross)) == 0:
+				continue
+			for l in 9:
+				if (chosen & (1 << l)) != 0:
+					continue
+				var i: int = G.index(l, cross) if by_rows else G.index(cross, l)
+				if _eliminate(i, 1 << d0):
+					changed = true
+		return changed
+	for k in range(from, lines.size()):
+		var m: int = cover | pos[(first_unit + lines[k]) * 9 + d0]
+		if G.POPCOUNT[m] > size:
+			continue
+		if _fish_pick(pos, first_unit, d0, size, lines, k + 1, count + 1, chosen | (1 << lines[k]), m, by_rows):
+			return true
+	return false
+
+
+## Remove digit bit `b` from every cell that sees all of `cells` (and isn't
+## one of them).
+func _eliminate_seen_by(cells: PackedInt32Array, b: int) -> bool:
+	var changed: bool = false
+	var base: int = cells[0] * 20
+	for k in 20:
+		var i: int = G.PEERS[base + k]
+		if _values[i] != 0 or (_cand[i] & b) == 0 or cells.has(i):
+			continue
+		var sees_all: bool = true
+		for j in range(1, cells.size()):
+			if not G.is_peer(i, cells[j]):
+				sees_all = false
+				break
+		if sees_all and _eliminate(i, b):
+			changed = true
+	return changed
+
+
+## XY-wing: a pivot {a,b} seeing pincers {a,c} and {b,c}; c leaves every cell
+## seeing both pincers.
+func _xy_wing() -> bool:
+	for pivot in G.SIZE:
+		var pm: int = _cand[pivot]
+		if _values[pivot] != 0 or G.POPCOUNT[pm] != 2:
+			continue
+		var wings := PackedInt32Array()
+		var base: int = pivot * 20
+		for k in 20:
+			var w: int = G.PEERS[base + k]
+			var wm: int = _cand[w]
+			if _values[w] == 0 and G.POPCOUNT[wm] == 2 and G.POPCOUNT[wm & pm] == 1:
+				wings.append(w)
+		for x in wings.size():
+			for y in range(x + 1, wings.size()):
+				var m1: int = _cand[wings[x]]
+				var m2: int = _cand[wings[y]]
+				var c: int = m1 & m2
+				if G.POPCOUNT[c] != 1 or (c & pm) != 0 or (m1 & pm) == (m2 & pm):
+					continue
+				if _eliminate_seen_by(PackedInt32Array([wings[x], wings[y]]), c):
+					return true
+	return false
+
+
+## XYZ-wing: a pivot {a,b,c} seeing pincers {a,c} and {b,c}; c leaves every
+## cell seeing all three.
+func _xyz_wing() -> bool:
+	for pivot in G.SIZE:
+		var pm: int = _cand[pivot]
+		if _values[pivot] != 0 or G.POPCOUNT[pm] != 3:
+			continue
+		var wings := PackedInt32Array()
+		var base: int = pivot * 20
+		for k in 20:
+			var w: int = G.PEERS[base + k]
+			var wm: int = _cand[w]
+			if _values[w] == 0 and G.POPCOUNT[wm] == 2 and (wm & ~pm) == 0:
+				wings.append(w)
+		for x in wings.size():
+			for y in range(x + 1, wings.size()):
+				var m1: int = _cand[wings[x]]
+				var m2: int = _cand[wings[y]]
+				var c: int = m1 & m2
+				if m1 == m2 or G.POPCOUNT[c] != 1:
+					continue
+				if _eliminate_seen_by(PackedInt32Array([pivot, wings[x], wings[y]]), c):
+					return true
+	return false
+
+
+## XY-chain: bivalue cells linked peer to peer, each link sharing a digit.
+## If the start cell isn't x, the chain forces the end cell to be x, so x
+## leaves every cell seeing both ends. Breadth-first from each start, so the
+## shortest chain is found first; at most MAX_CHAIN_CELLS cells.
+func _xy_chain() -> bool:
+	for start in G.SIZE:
+		var sm: int = _cand[start]
+		if _values[start] != 0 or G.POPCOUNT[sm] != 2:
+			continue
+		var m: int = sm
+		while m != 0:
+			var x: int = m & -m
+			m ^= x
+			if _xy_chain_from(start, x):
+				return true
+	return false
+
+
+func _xy_chain_from(start: int, x: int) -> bool:
+	# State: (cell, digit the cell must be if start isn't x). Visited per cell
+	# and digit; queue holds cell * 16 + digit index, plus a depth list.
+	var seen: Dictionary = {}
+	var queue := PackedInt32Array()
+	var depth := PackedInt32Array()
+	var on: int = _cand[start] & ~x  # start is this when it isn't x
+	queue.append(start * 16 + G.POPCOUNT[on - 1])
+	depth.append(1)
+	seen[queue[0]] = true
+	var head: int = 0
+	while head < queue.size():
+		var cell: int = queue[head] >> 4
+		var forced: int = 1 << (queue[head] & 15)
+		var d: int = depth[head]
+		head += 1
+		if d >= MAX_CHAIN_CELLS:
+			continue
+		var base: int = cell * 20
+		for k in 20:
+			var nxt: int = G.PEERS[base + k]
+			var nm: int = _cand[nxt]
+			if _values[nxt] != 0 or nxt == start or G.POPCOUNT[nm] != 2 or (nm & forced) == 0:
+				continue
+			# nxt can't be `forced` (its peer is), so it is the other digit.
+			var other: int = nm & ~forced
+			if other == x and d >= 2 and _eliminate_seen_by(PackedInt32Array([start, nxt]), x):
+				return true
+			var key: int = nxt * 16 + G.POPCOUNT[other - 1]
+			if not seen.has(key):
+				seen[key] = true
+				queue.append(key)
+				depth.append(d + 1)
 	return false

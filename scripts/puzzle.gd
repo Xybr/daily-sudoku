@@ -84,7 +84,7 @@ static func from_dict(data: Dictionary) -> Puzzle:
 			return null
 	p.clues = SudokuGrid.count_clues(p.givens)
 	p.grade = int(data["grade"])
-	if p.grade < LogicSolver.UNGRADED or p.grade > Daily.Difficulty.HARD:
+	if p.grade < LogicSolver.UNGRADED or p.grade > Daily.Difficulty.GRANDMASTER:
 		return null
 	p.exact = data["exact"]
 	p.stalls = int(data["stalls"])

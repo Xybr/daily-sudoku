@@ -40,6 +40,12 @@ func run(t: TestRunner) -> void:
 	_test_naked_triple(t)
 	_test_hidden_triple(t)
 	_test_x_wing(t)
+	_test_swordfish(t)
+	_test_xy_wing(t)
+	_test_xyz_wing(t)
+	_test_jellyfish(t)
+	_test_xy_chain(t)
+	_test_advanced_soundness(t)
 	_test_no_false_progress(t)
 	_test_technique_names(t)
 	_test_step_result(t)
@@ -278,6 +284,119 @@ func _test_x_wing(t: TestRunner) -> void:
 	t.check("x-wing: 1 removed from columns 3 and 8 outside rows 2 and 6", ok)
 
 
+## Full candidates except digit 1, which in each listed row stays only in the
+## listed columns.
+func _fish_candidates(rows: Dictionary) -> PackedInt32Array:
+	var cand: PackedInt32Array = TestUtil.full_candidates()
+	for r: int in rows:
+		for c in 9:
+			if not (rows[r] as Array).has(c):
+				cand[SudokuGrid.index(r, c)] &= ~SudokuGrid.bit(1)
+	return cand
+
+
+## True if digit 1 is gone from every `cols` cell outside the `keep` rows,
+## and still in every other column of those rows.
+func _fish_cleared(after: PackedInt32Array, cols: Array, keep: Array) -> bool:
+	for r in 9:
+		if keep.has(r):
+			continue
+		for c in 9:
+			var has: bool = (after[SudokuGrid.index(r, c)] & SudokuGrid.bit(1)) != 0
+			if has == cols.has(c):
+				return false
+	return true
+
+
+func _test_swordfish(t: TestRunner) -> void:
+	var cand: PackedInt32Array = _fish_candidates({0: [0, 3], 3: [3, 6], 6: [0, 6]})
+	t.check("swordfish: no X-wing in the pattern", not _apply(cand, T.X_WING).progress)
+	var res: LogicSolver.StepResult = _apply(cand, T.SWORDFISH)
+	t.check("swordfish: 1 removed from columns 1, 4, 7 outside rows 1, 4, 7", res.progress
+			and _fish_cleared(res.candidates, [0, 3, 6], [0, 3, 6])
+			and (res.candidates[SudokuGrid.index(1, 1)] & SudokuGrid.bit(1)) != 0)
+
+
+func _test_jellyfish(t: TestRunner) -> void:
+	var cand: PackedInt32Array = _fish_candidates({0: [0, 2], 2: [2, 4], 4: [4, 6], 6: [6, 0]})
+	t.check("jellyfish: no swordfish in the pattern", not _apply(cand, T.SWORDFISH).progress)
+	var res: LogicSolver.StepResult = _apply(cand, T.JELLYFISH)
+	t.check("jellyfish: 1 removed from four columns outside four rows", res.progress
+			and _fish_cleared(res.candidates, [0, 2, 4, 6], [0, 2, 4, 6]))
+
+
+## Full candidates with the given cells (index -> digits) set.
+func _cells(set: Dictionary) -> PackedInt32Array:
+	var cand: PackedInt32Array = TestUtil.full_candidates()
+	for i: int in set:
+		var m: int = 0
+		for d: int in set[i]:
+			m |= SudokuGrid.bit(d)
+		cand[i] = m
+	return cand
+
+
+func _has(cand: PackedInt32Array, r: int, c: int, d: int) -> bool:
+	return (cand[SudokuGrid.index(r, c)] & SudokuGrid.bit(d)) != 0
+
+
+func _test_xy_wing(t: TestRunner) -> void:
+	# Pivot r1c1 {1,2}; pincers r1c5 {1,3} and r5c1 {2,3}: 3 leaves r5c5.
+	var cand: PackedInt32Array = _cells({SudokuGrid.index(0, 0): [1, 2], SudokuGrid.index(0, 4): [1, 3],
+		SudokuGrid.index(4, 0): [2, 3]})
+	var res: LogicSolver.StepResult = _apply(cand, T.XY_WING)
+	var after: PackedInt32Array = res.candidates
+	t.check("xy-wing: 3 removed where both pincers see", res.progress and not _has(after, 4, 4, 3)
+			and _has(after, 4, 4, 1) and _has(after, 4, 5, 3) and _has(after, 0, 4, 3) and _has(after, 4, 0, 3))
+
+
+func _test_xyz_wing(t: TestRunner) -> void:
+	# Pivot r1c1 {1,2,3}; pincers r1c5 {1,3} and r2c2 {2,3}: 3 leaves r1c2 and
+	# r1c3 (they see all three), nothing else.
+	var cand: PackedInt32Array = _cells({SudokuGrid.index(0, 0): [1, 2, 3], SudokuGrid.index(0, 4): [1, 3],
+		SudokuGrid.index(1, 1): [2, 3]})
+	t.check("xyz-wing: not an XY-wing", not _apply(cand, T.XY_WING).progress)
+	var res: LogicSolver.StepResult = _apply(cand, T.XYZ_WING)
+	var after: PackedInt32Array = res.candidates
+	t.check("xyz-wing: 3 removed where all three see", res.progress and not _has(after, 0, 1, 3)
+			and not _has(after, 0, 2, 3) and _has(after, 0, 3, 3) and _has(after, 1, 0, 3) and _has(after, 0, 0, 3))
+
+
+func _test_xy_chain(t: TestRunner) -> void:
+	# r1c1 {1,2} - r1c5 {2,3} - r5c5 {3,4} - r5c9 {4,1}: 1 leaves r1c9 and r5c1.
+	var cand: PackedInt32Array = _cells({SudokuGrid.index(0, 0): [1, 2], SudokuGrid.index(0, 4): [2, 3],
+		SudokuGrid.index(4, 4): [3, 4], SudokuGrid.index(4, 8): [4, 1]})
+	t.check("xy-chain: no wing in the pattern", not _apply(cand, T.XY_WING).progress
+			and not _apply(cand, T.XYZ_WING).progress)
+	var res: LogicSolver.StepResult = _apply(cand, T.XY_CHAIN)
+	var after: PackedInt32Array = res.candidates
+	t.check("xy-chain: 1 removed where both ends see", res.progress and not _has(after, 0, 8, 1)
+			and not _has(after, 4, 0, 1) and _has(after, 0, 8, 2) and _has(after, 1, 8, 1) and _has(after, 0, 0, 1))
+
+
+## Expert and Grandmaster dailies: every step sound, and they grade as asked.
+func _test_advanced_soundness(t: TestRunner) -> void:
+	var unsound: int = 0
+	var wrong_grade: int = 0
+	var used := PackedInt32Array()
+	used.resize(LogicSolver.Technique.size())
+	used.fill(0)
+	for k in 6:
+		for d: int in [Daily.Difficulty.EXPERT, Daily.Difficulty.GRANDMASTER]:
+			var p: Puzzle = SudokuGenerator.generate(7000 + k, d)
+			var tr: TestUtil.Trace = TestUtil.trace(p.givens, p.solution)
+			if not tr.sound or not tr.matches_analyze:
+				unsound += 1
+			if LogicSolver.grade_puzzle(p.givens) != d or not p.exact:
+				wrong_grade += 1
+			for tech in used.size():
+				used[tech] += tr.steps[tech]
+	t.check("advanced: Expert / Grandmaster traces are sound and match analyze()", unsound == 0,
+			"%d unsound" % unsound)
+	t.check("advanced: generated puzzles grade as requested", wrong_grade == 0, "%d wrong" % wrong_grade)
+	t.check("advanced: the new techniques get used", used[T.XY_WING] > 0 and used[T.XY_CHAIN] > 0, str(used))
+
+
 func _test_no_false_progress(t: TestRunner) -> void:
 	var cand: PackedInt32Array = TestUtil.full_candidates()
 	var none: bool = true
@@ -294,7 +413,7 @@ func _test_technique_names(t: TestRunner) -> void:
 	for k in LogicSolver.Technique.size():
 		if LogicSolver.technique_index(LogicSolver.technique_name(k)) != k:
 			ok = false
-	t.check("names: technique_index round trip", ok and LogicSolver.technique_index("swordfish") == -1)
+	t.check("names: technique_index round trip", ok and LogicSolver.technique_index("simple_coloring") == -1)
 
 
 func _test_step_result(t: TestRunner) -> void:
@@ -328,6 +447,17 @@ func _test_grade_rules(t: TestRunner) -> void:
 			LogicSolver.grade(_report(true, {T.NAKED_TRIPLE: 1}, 1), 27) == Daily.Difficulty.HARD)
 	t.check("grade: an X-wing is Hard",
 			LogicSolver.grade(_report(true, {T.X_WING: 1}, 1), 27) == Daily.Difficulty.HARD)
+	t.check("grade: a swordfish or wing is Expert",
+			LogicSolver.grade(_report(true, {T.SWORDFISH: 1}, 1), 26) == Daily.Difficulty.EXPERT
+			and LogicSolver.grade(_report(true, {T.XY_WING: 2}, 2), 24) == Daily.Difficulty.EXPERT
+			and LogicSolver.grade(_report(true, {T.XYZ_WING: 1}, 1), 27) == Daily.Difficulty.EXPERT)
+	t.check("grade: a lone chain is Expert (too few advanced steps)",
+			LogicSolver.grade(_report(true, {T.XY_CHAIN: 1, T.XY_WING: 1}, 2), 25) == Daily.Difficulty.EXPERT)
+	t.check("grade: a chain with 3+ advanced steps is Grandmaster",
+			LogicSolver.grade(_report(true, {T.XY_CHAIN: 2, T.XY_WING: 1}, 2), 25) == Daily.Difficulty.GRANDMASTER
+			and LogicSolver.grade(_report(true, {T.JELLYFISH: 1, T.SWORDFISH: 2}, 2), 25) == Daily.Difficulty.GRANDMASTER)
+	t.check("grade: wings alone never reach Grandmaster",
+			LogicSolver.grade(_report(true, {T.XY_WING: 5, T.SWORDFISH: 3}, 4), 22) == Daily.Difficulty.EXPERT)
 	var r: LogicSolver.Report = _report(true, {T.HIDDEN_PAIR: 2, T.NAKED_SINGLE: 3}, 1)
 	var used: Dictionary[String, int] = r.used()
 	t.check("report: used() names techniques", used.size() == 2 and used.get("naked_single", 0) == 3
