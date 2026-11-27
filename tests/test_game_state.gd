@@ -70,6 +70,7 @@ func run(t: TestRunner) -> void:
 	_test_given_click(t)
 	_test_pad_toggle(t)
 	_test_pad_fill(t)
+	_test_filled_click(t)
 	_test_selected_given(t)
 	_test_move_selection(t)
 	_test_mistakes(t)
@@ -176,6 +177,27 @@ func _test_pad_fill(t: TestRunner) -> void:
 	g.press_digit(4)
 	t.check("pad fill: same digit again is a no-op move",
 		spy.moves == 1 and g.history.size() == 1 and g.selected == GameState.NO_CELL and g.highlight == 4)
+
+
+
+## Tapping a filled player cell selects it for editing and highlights its
+## digit, so the matching numbers show; an empty cell leaves the highlight.
+func _test_filled_click(t: TestRunner) -> void:
+	var g: GameState = U.fixed_game()
+	g.click_cell(2)
+	g.press_digit(4)
+	g.toggle_highlight(4)  # clear it
+	g.press_digit(7)  # highlight 7
+	g.click_cell(3)  # empty
+	t.check("filled click: an empty cell keeps the highlight", g.selected == 3 and g.highlight == 7)
+	g.click_cell(2)  # player 4
+	t.check("filled click: selects the cell and highlights its digit", g.selected == 2 and g.highlight == 4)
+	g.press_digit(6)
+	t.check("filled click: still editable", g.entries[2] == 6 and g.highlight == 6)
+	g.click_cell(2)
+	g.click_cell(2)
+	t.check("filled click: tapping it again deselects, highlight stays",
+		g.selected == GameState.NO_CELL and g.highlight == 6)
 
 
 func _test_selected_given(t: TestRunner) -> void:

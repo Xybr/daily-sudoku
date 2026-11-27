@@ -9,7 +9,10 @@ extends RefCounted
 ##
 ## Rules (PLAN.md "Rules and behaviour"), plus the decisions PLAN.md left open:
 ## - Cell first. Clicking an empty or player cell selects it; clicking the
-##   selected cell again deselects. Clicking a locked cell (a given or a
+##   selected cell again deselects. Selecting a player cell that holds a
+##   digit (by click) also highlights that digit, like a locked cell, so the
+##   matching numbers show while the cell stays selected for editing; an
+##   empty cell leaves the highlight as it was. Clicking a locked cell (a given or a
 ##   hinted cell) toggles the highlight of its digit and clears the selection,
 ##   so the next pad press can never fill a cell the player is not looking at.
 ## - press_digit(d) with no selection toggles the highlight of d (one digit at a
@@ -261,6 +264,8 @@ func click_cell(i: int) -> void:
 		selected = NO_CELL
 	else:
 		_set_selected(i)
+		if value_at(i) != NO_DIGIT:
+			_set_highlight(value_at(i))
 	changed.emit()
 
 
