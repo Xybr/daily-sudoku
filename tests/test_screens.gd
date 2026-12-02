@@ -236,8 +236,10 @@ func _test_full_flow(t: TestRunner) -> void:
 	U.click_control(t, gs.confirm.confirm_button)
 	await _frames(t, 2)
 	t.check("flow: Leave returns to the title and unbinds the game", main.current_screen() == title and gs.state == null)
-	t.check("flow: card shows the score time so far", title.card_statuses[1].text == "In progress — 00:38",
-		title.card_statuses[1].text)
+	# Stage 9: the status and the time are separate lines on the card.
+	t.check("flow: card shows the score time so far", title.card_statuses[1].text == "In progress"
+		and title.card_times[1].text == "00:38" and title.card_footers[1].text.begins_with("Resume"),
+		title.card_statuses[1].text + " / " + title.card_times[1].text)
 	var saved: GameState = _reload_store(main).get_game("2026-11-23", 1)
 	t.check("flow: leaving saved elapsed and the move", saved != null and is_equal_approx(saved.elapsed, 8.0)
 		and saved.entries[2] == U.wrong_digit(saved, 2))
@@ -296,7 +298,8 @@ func _test_full_flow(t: TestRunner) -> void:
 	U.click_control(t, lb.back_button)
 	await _frames(t, 2)
 	t.check("flow: back on the title, card Solved with rank", main.current_screen() == title
-		and title.card_statuses[1].text == "Solved — " + TimeFormat.format_time(resumed.score_seconds())
+		and title.card_statuses[1].text == "Solved"
+		and title.card_times[1].text == TimeFormat.format_time(resumed.score_seconds())
 		and title.card_details[1].text == "Rank #1 all-time", title.card_details[1].text)
 
 	U.click_control(t, title.cards[1])
@@ -551,8 +554,13 @@ func _test_leaderboard_screen(t: TestRunner) -> void:
 			visible_rows += 1
 	t.check("lb screen: one list per difficulty, best first, top 10 across days", visible_rows == 10
 		and screen.shown.size() == 10 and screen.shown[0] == old and screen.shown[1] == made[0])
-	t.check("lb screen: columns are #, date, score, time, mistakes, hints (no name)",
-		screen._header_cells[1].text == "Date" and screen._header_cells[2].text == "Score"
+	# Stage 9: no shown row has a penalty, so the table is #, Date, Time only
+	# (Score equals Time; the penalty columns would be all zeros).
+	t.check("lb screen: without penalties the columns are #, date and the time (no name)",
+		screen.is_clean() and screen._header_cells[1].text == "Date" and screen._header_cells[2].text == "Time"
+		and screen.column_shown(0) and screen.column_shown(1) and screen.column_shown(2)
+		and not screen.column_shown(3) and not screen.column_shown(4) and not screen.column_shown(5)
+		and not screen.column_shown(LeaderboardScreen.PENALTY_COLUMN)
 		and not LeaderboardScreen.COLUMN_TITLES.has("Name")
 		and (screen.row_cells[0][LeaderboardScreen.DATE_COLUMN] as Label).text == "11/11"
 		and (screen.row_cells[1][2] as Label).text == "01:40")
@@ -568,7 +576,10 @@ func _test_leaderboard_screen(t: TestRunner) -> void:
 	screen.show_board(board, "2026-11-23", 1, made[2])
 	var hl_box := screen.rows[3].get_theme_stylebox(&"panel") as StyleBoxFlat
 	t.check("lb screen: the highlighted entry's row", screen.highlighted_row() == 3
-		and not screen.footer_label.visible and hl_box.bg_color == UiTheme.palette.row_highlight)
+		and not screen.footer_label.visible
+		and hl_box.bg_color == UiTheme.row_highlight_color(UiTheme.palette.difficulty_accent(1))
+		and hl_box.border_width_left == UiTheme.ROW_HIGHLIGHT_BAR
+		and hl_box.border_color == UiTheme.palette.difficulty_accent(1))
 	t.check("lb screen: a result from another year shows its year",
 		Daily.numeric_date("2025-12-31", "2026-11-23") == "31/12/25" and Daily.numeric_date("2026-01-02", "2026-11-23") == "2/1")
 	U.click_control(t, screen.tab_buttons[0])
@@ -581,6 +592,20 @@ func _test_leaderboard_screen(t: TestRunner) -> void:
 	t.check("lb screen: Left and A do nothing now", screen.difficulty == 1)
 	U.tap_key(KEY_ESCAPE)
 	t.check("lb screen: Esc asks to go back", backs[0] == 1)
+	var pen := Leaderboard.Entry.new()
+	pen.name = "Pen"
+	pen.date = "2026-11-10"
+	pen.difficulty = 1
+	pen.elapsed_s = 15
+	pen.mistakes = 1
+	pen.score_s = 45
+	board.add(pen)
+	screen.refresh()
+	t.check("lb screen: with a penalty shown the columns are #, date, score, time, mistakes, hints",
+		not screen.is_clean() and screen._header_cells[2].text == "Score" and screen.column_shown(3)
+		and screen.column_shown(4) and screen.column_shown(5) and screen.shown[0] == pen
+		and (screen.row_cells[0][4] as Label).text == "1" and (screen.row_cells[0][2] as Label).text == "00:45"
+		and (screen.row_cells[0][3] as Label).text == "00:15")
 	screen.queue_free()
 	await _frames(t, 1)
 

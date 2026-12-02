@@ -43,10 +43,9 @@ var button_bg_active: Color
 var button_border_active: Color
 var pad_digit: Color
 var pad_digit_active: Color
-var pad_count: Color
-var pad_count_active: Color
-## Modulate for a pad button whose digit is fully placed (still clickable).
-var pad_done_modulate: Color
+## The pad's progress cue: placed dots (normal and on the active button).
+var pad_cue: Color
+var pad_cue_active: Color
 
 var solved: Color
 
@@ -57,7 +56,8 @@ var text_penalty: Color
 var pause_bg: Color
 var panel_bg: Color
 var panel_border: Color
-## Drop shadow under the Solved panel.
+## The OVERLAY elevation's shadow (dialogs, the Solved and results panels;
+## UiTheme.set_elevation).
 var panel_shadow: Color
 ## Peak tint of the completion wave.
 var tint_celebrate: Color
@@ -67,15 +67,50 @@ var tint_celebrate: Color
 var accent: Color
 ## Text on an "active" (button_bg_active) button, tab or card.
 var text_on_active: Color
-## Translucent cover behind the Back confirmation.
+## Translucent cover behind a dialog (the Back confirmation): a deep navy.
 var overlay_dim: Color
+## Light veil over the finished board behind the Solved panel (the
+## background colour, translucent), so the board reads faded, not grey.
+var solved_veil: Color
 ## Every other leaderboard row.
 var row_alt: Color
-## The leaderboard row of the result just saved.
-var row_highlight: Color
+
+# Stage 9 design system (see UiTheme for radii, elevations and fonts).
+## A control that can't act: a recessed fill, no border, no shadow, with
+## text_disabled. Distinct from every enabled look.
+var button_bg_disabled: Color
+## Soft drop shadow under raised surfaces (buttons, cards, board, table).
+var shadow: Color
+## Unfilled pips of a difficulty meter, and the pad's "placed" dots.
+var pip_off: Color
+## Text on a difficulty accent fill (the selected leaderboard tab).
+var text_on_accent: Color
+## Difficulty accents (Easy .. Grandmaster), each >= 4.5:1 on the background,
+## the buttons and the panels, and text_on_accent >= 4.5:1 on each. Read them
+## with difficulty_accent(). None is the UI primary blue (button_bg_active,
+## accent), which means active / selected / primary.
+var difficulty_easy: Color
+var difficulty_medium: Color
+var difficulty_hard: Color
+var difficulty_expert: Color
+var difficulty_grandmaster: Color
 
 ## True for dark() (the theme toggle labels read it).
 var is_dark: bool = false
+
+
+## The accent colour of `difficulty` (Daily.Difficulty; clamped).
+func difficulty_accent(difficulty: int) -> Color:
+	match clampi(difficulty, 0, 4):
+		0:
+			return difficulty_easy
+		1:
+			return difficulty_medium
+		2:
+			return difficulty_hard
+		3:
+			return difficulty_expert
+	return difficulty_grandmaster
 
 
 ## The clean light theme (the default).
@@ -108,9 +143,8 @@ static func light() -> Palette:
 	p.button_border_active = Color("#1d4ed8")
 	p.pad_digit = Color("#1f2633")
 	p.pad_digit_active = Color("#ffffff")
-	p.pad_count = Color("#5f6878")
-	p.pad_count_active = Color("#dbe7ff")
-	p.pad_done_modulate = Color(1, 1, 1, 0.38)
+	p.pad_cue = Color("#5f6878")
+	p.pad_cue_active = Color("#dbe7ff")
 
 	p.solved = Color("#0b6e4c")
 
@@ -123,9 +157,19 @@ static func light() -> Palette:
 
 	p.accent = Color("#1d4ed8")
 	p.text_on_active = Color("#ffffff")
-	p.overlay_dim = Color(0.12, 0.15, 0.2, 0.45)
+	p.overlay_dim = Color(0.04, 0.07, 0.2, 0.35)
+	p.solved_veil = Color(p.background, 0.6)
 	p.row_alt = Color("#f5f7fb")
-	p.row_highlight = Color("#fff1c2")
+
+	p.button_bg_disabled = Color("#f3f5f9")
+	p.shadow = Color(0.09, 0.13, 0.22, 0.10)
+	p.pip_off = Color("#d3d9e4")
+	p.text_on_accent = Color("#ffffff")
+	p.difficulty_easy = Color("#237a3b")
+	p.difficulty_medium = Color("#0369a1")
+	p.difficulty_hard = Color("#a44a06")
+	p.difficulty_expert = Color("#c0264f")
+	p.difficulty_grandmaster = Color("#7539d6")
 	return p
 
 
@@ -158,14 +202,13 @@ static func dark() -> Palette:
 	p.button_bg = Color("#232a36")
 	p.button_bg_hover = Color("#2a3341")
 	p.button_bg_down = Color("#2f3d55")
-	p.button_border = Color("#3a4455")
+	p.button_border = Color("#4a566b")
 	p.button_bg_active = Color("#2f66d6")
 	p.button_border_active = Color("#5b8ff0")
 	p.pad_digit = Color("#e6e9ef")
 	p.pad_digit_active = Color("#ffffff")
-	p.pad_count = Color("#a3adbb")
-	p.pad_count_active = Color("#dbe7ff")
-	p.pad_done_modulate = Color(1, 1, 1, 0.38)
+	p.pad_cue = Color("#a3adbb")
+	p.pad_cue_active = Color("#dbe7ff")
 
 	p.solved = Color("#5ed6a2")
 
@@ -178,7 +221,17 @@ static func dark() -> Palette:
 
 	p.accent = Color("#8cb8ff")
 	p.text_on_active = Color("#ffffff")
-	p.overlay_dim = Color(0.02, 0.03, 0.05, 0.6)
+	p.overlay_dim = Color(0.0, 0.02, 0.08, 0.55)
+	p.solved_veil = Color(p.background, 0.62)
 	p.row_alt = Color("#262e3b")
-	p.row_highlight = Color("#4a3f1a")
+
+	p.button_bg_disabled = Color("#1a2029")
+	p.shadow = Color(0.0, 0.0, 0.0, 0.32)
+	p.pip_off = Color("#3a4455")
+	p.text_on_accent = Color("#14181f")
+	p.difficulty_easy = Color("#6ad48b")
+	p.difficulty_medium = Color("#4fd0e8")
+	p.difficulty_hard = Color("#f5a54a")
+	p.difficulty_expert = Color("#ff8aa8")
+	p.difficulty_grandmaster = Color("#b79cff")
 	return p

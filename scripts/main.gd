@@ -363,6 +363,9 @@ func _open_results(game: GameState) -> void:
 	_cur_difficulty = game.puzzle.difficulty
 	_show(results_screen)
 	results_screen.show_result(game)
+	# What this result would mean once saved: rank, personal best, streak.
+	var pv: Dictionary = leaderboard.preview(Leaderboard.Entry.from_game(game, "", now_fn.call()), today)
+	results_screen.show_context(pv["rank"], pv["best_s"], pv["streak"], pv["new_best"])
 
 
 # --- Game screen -----------------------------------------------------------------

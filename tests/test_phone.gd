@@ -141,6 +141,8 @@ func _populate(main: Main) -> Leaderboard.Entry:
 	var low: Leaderboard.Entry = null
 	for i in 11:
 		var g: GameState = U.solved_daily(Daily.add_days(TODAY, -i), 1, 300.0 + i * 31.0)
+		if i == 3:
+			g = _solved_with_penalties(Daily.add_days(TODAY, -i), 1, 300.0 + i * 31.0)
 		var e: Leaderboard.Entry = main.leaderboard.add(Leaderboard.Entry.from_game(g, "Wendelinewww", 1764000000 + i))
 		if i == 10:
 			low = e
@@ -148,6 +150,23 @@ func _populate(main: Main) -> Leaderboard.Entry:
 	main.store.set_submitted(TODAY, 1)
 	main.refresh_title()
 	return low
+
+
+## A solved daily with one mistake and one hint (+1:30), so the leaderboard
+## shows its widest columns.
+static func _solved_with_penalties(date: String, difficulty: int, extra_seconds: float) -> GameState:
+	var g := GameState.new(U.daily_puzzle(date, difficulty))
+	g.add_elapsed(extra_seconds)
+	var w: int = U.empty_cell_for(g, 3)
+	g.click_cell(w)
+	g.press_digit(U.wrong_digit(g, w))
+	g.deselect()
+	g.hint()
+	for i in SudokuGrid.SIZE:
+		if not g.is_locked(i) and g.entries[i] != g.puzzle.solution[i]:
+			g.click_cell(i)
+			g.press_digit(g.puzzle.solution[i])
+	return g
 
 
 ## Every visible control under `node` (depth first).
@@ -302,8 +321,31 @@ func _test_game_geometry(t: TestRunner) -> void:
 	t.check("geometry: a wider canvas centres the frame", wide.frame.position == Vector2(160, 0))
 	var touch_hud: GameLayout = GameLayout.compute(Rect2(0, 0, 1600, 720),
 		ScreenLayout.new(ScreenLayout.Mode.LANDSCAPE, true), 39.0, Vector2(340.0, 98.0))
-	t.check("geometry: a touch HUD wider than the column gets the room", touch_hud.hud.size.x == 340.0
-		and touch_hud.back.size.y == 64.0 and touch_hud.actions.size.y == 64.0)
+	t.check("geometry: touch landscape buttons at the touch target", touch_hud.back.size.y == 64.0
+		and touch_hud.actions.size.y == 64.0)
+	# A HUD wider than the column (500 > the 408 pad) gets the room, and
+	# Pause stays on the content's right edge (the HUD's now).
+	var wide_hud: GameLayout = GameLayout.compute(Rect2(0, 0, 1600, 720),
+		ScreenLayout.new(ScreenLayout.Mode.LANDSCAPE, true), 39.0, Vector2(500.0, 98.0))
+	t.check("geometry: a touch HUD wider than the column gets the room, Pause aligns with it",
+		wide_hud.hud.size.x >= 500.0 and wide_hud.pad.size.x < 500.0
+		and absf(wide_hud.pause.end.x - wide_hud.hud.end.x) < 0.5, "%s %s" % [wide_hud.hud, wide_hud.pause])
+	# Touch landscape header (Stage 9): Back, the title and Pause on one row
+	# above the board and the column, its ends aligned with the board's left
+	# edge and the column's right edge; the action row ends level with the
+	# board; the content block is centred on the canvas.
+	var th: GameLayout = touch_hud
+	var col_right: float = maxf(th.pad.end.x, th.hud.end.x)
+	t.check("geometry: touch landscape header spans the board and the column",
+		th.back.position.x == th.board.position.x and th.pause.end.x == col_right
+		and th.back.position.y == th.pause.position.y and th.title.position.x >= th.back.end.x
+		and th.title.end.x <= th.pause.position.x and th.back.end.y < th.board.position.y
+		and th.pause.end.y < th.hud.position.y, "%s %s %s" % [th.back, th.pause, th.board])
+	t.check("geometry: touch landscape column ends level with the board, pad buttons at least 64",
+		absf(th.actions.end.y - th.board.end.y) < 0.5 and th.pad.position.x >= th.board.end.x
+		and th.pad_button.x >= 64.0 and th.pad_button.x == th.pad_button.y)
+	var block_mid: float = th.frame.position.x + (th.back.position.x + col_right) * 0.5 * th.frame_scale
+	t.check("geometry: touch landscape content centred", absf(block_mid - 800.0) <= 1.0, str(block_mid))
 	# A 16:9 phone in landscape (canvas 1280x720) with a side cutout.
 	var cut := ScreenLayout.new(ScreenLayout.Mode.LANDSCAPE, true, Vector4(90, 0, 0, 0))
 	var cg: GameLayout = GameLayout.compute(Rect2(0, 0, 1280, 720), cut, 39.0, Vector2(340.0, 98.0))
@@ -461,6 +503,11 @@ func _check_all_screens(t: TestRunner, window: Vector2i, p_touch: bool) -> void:
 	await _frames(t, 2)
 	var gs: GameScreen = main.game_screen
 	_check_screen(t, tag + " game", gs, layout)
+	var cues_in: bool = true
+	for d in range(1, 10):
+		var r: Rect2 = gs.pad.cue_rect(d)
+		cues_in = cues_in and Rect2(Vector2.ZERO, gs.pad.buttons[d - 1].size).encloses(r) and r.size.x > 0.0
+	t.check(tag + " game: every pad cue fits inside its button", cues_in)
 	var hud_min: Vector2 = gs.hud.get_combined_minimum_size()
 	t.check(tag + " game: the HUD's content fits its rect", hud_min.y <= gs.placed.hud.size.y + 0.5
 		and hud_min.x <= gs.placed.hud.size.x + 0.5, "%s in %s" % [hud_min, gs.placed.hud])
@@ -506,13 +553,27 @@ func _check_all_screens(t: TestRunner, window: Vector2i, p_touch: bool) -> void:
 	for r: PanelContainer in lb.rows:
 		table_ok = table_ok and layout.content_rect(_canvas(t)).encloses(r.get_global_rect())
 	t.check(tag + " leaderboard: every row inside the safe area", table_ok)
+	var pen_row: int = -1
+	for i in lb.shown.size():
+		if lb.shown[i].mistakes > 0:
+			pen_row = i
+	t.check(tag + " leaderboard: a row with penalties shows the full columns", pen_row >= 0
+		and not lb.is_clean() and lb.column_shown(2) and lb.column_shown(3)
+		and lb._header_cells[LeaderboardScreen.SCORE_COLUMN].text == "Score")
 	if layout.is_portrait():
-		t.check(tag + " leaderboard: portrait drops Mistakes / Hints for a compact M/H, keeps Date, Score, Time",
-			not lb.column_shown(4) and not lb.column_shown(5) and lb.column_shown(1) and lb.column_shown(2)
-			and lb.column_shown(3) and lb.column_shown(LeaderboardScreen.MH_COLUMN)
-			and lb.row_cells[0][LeaderboardScreen.MH_COLUMN].text == "0/0")
+		t.check(tag + " leaderboard: portrait drops Mistakes / Hints for a readable Penalty, keeps Date, Score, Time",
+			not lb.column_shown(4) and not lb.column_shown(5) and lb.column_shown(1)
+			and lb.column_shown(LeaderboardScreen.PENALTY_COLUMN)
+			and lb.row_cells[pen_row][LeaderboardScreen.PENALTY_COLUMN].text == "+1:30"
+			and lb.row_cells[0][LeaderboardScreen.PENALTY_COLUMN].text == LeaderboardScreen.NO_PENALTY)
 	else:
-		t.check(tag + " leaderboard: landscape has no M/H column", not lb.column_shown(LeaderboardScreen.MH_COLUMN))
+		t.check(tag + " leaderboard: landscape shows Mistakes and Hints, no Penalty column",
+			lb.column_shown(4) and lb.column_shown(5) and not lb.column_shown(LeaderboardScreen.PENALTY_COLUMN))
+	var segs_ok: bool = true
+	for b: Button in lb.tab_buttons:
+		segs_ok = segs_ok and absf(b.get_global_rect().position.y - lb.tab_buttons[0].get_global_rect().position.y) < 0.5
+		segs_ok = segs_ok and layout.content_rect(_canvas(t)).encloses(b.get_global_rect())
+	t.check(tag + " leaderboard: the five difficulty tabs are one row inside the safe area", segs_ok)
 	await _free(t, main)
 
 
@@ -625,21 +686,26 @@ func _test_key_hints(t: TestRunner) -> void:
 			await _free(t, main)
 
 
+## Stage 9: the cards no longer say "Click / Tap to ..."; a footer names the
+## action instead, the same on every device ("Start ›"). Only the preparing
+## card's cancel line still depends on touch (see _test_key_hints).
 func _test_touch_wording(t: TestRunner) -> void:
 	var st := DailyStatus.new()
-	var says: Array[String] = [st.detail_text(), st.detail_text(true)]
+	var says: Array[String] = [st.action_text()]
 	st.state = DailyStatus.State.IN_PROGRESS
-	says.append_array([st.detail_text(), st.detail_text(true)])
+	says.append(st.action_text())
 	st.state = DailyStatus.State.SOLVED
-	says.append_array([st.detail_text(), st.detail_text(true)])
-	t.check("wording: Click on desktop, Tap on touch", says == ["Click to start", "Tap to start",
-		"Click to resume", "Tap to resume", "Result not saved · click to save", "Result not saved · tap to save"],
-		str(says))
+	says.append(st.action_text())
+	st.submitted = true
+	says.append(st.action_text())
+	t.check("wording: the card actions", says == ["Start", "Resume", "Save result", "View"], str(says))
 	for p_touch: bool in [true, false]:
 		var main: Main = await _spawn(t, Vector2i(540, 1200), p_touch)
-		t.check("wording: the title card says %s" % ("Tap" if p_touch else "Click"),
-			main.title_screen.card_details[2].text == ("Tap to start" if p_touch else "Click to start"),
-			main.title_screen.card_details[2].text)
+		t.check("wording: the title card footer says Start (touch %s)" % p_touch,
+			main.title_screen.card_footers[2].text.begins_with("Start")
+			and not main.title_screen.card_details[2].text.contains("ick to")
+			and not main.title_screen.card_details[2].text.contains("ap to"),
+			main.title_screen.card_footers[2].text)
 		await _free(t, main)
 
 

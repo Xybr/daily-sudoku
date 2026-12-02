@@ -46,6 +46,7 @@ func _ready() -> void:
 	_title = Label.new()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.add_theme_font_size_override(&"font_size", UiTheme.DIALOG_TITLE_FONT_SIZE)
+	_title.add_theme_font_override(&"font", UiTheme.display_font())
 	_card.add_child(_title)
 	_message = Label.new()
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -61,9 +62,7 @@ func _ready() -> void:
 
 
 func _make_button(node_name: String, on_press: Callable) -> Button:
-	var b := Button.new()
-	b.name = node_name
-	b.focus_mode = Control.FOCUS_NONE
+	var b: Button = UiTheme.make_button(node_name)
 	b.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
 	b.pressed.connect(on_press)
 	_card.add_child(b)
@@ -183,7 +182,7 @@ func _layout() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), UiTheme.palette.overlay_dim)
+	UiTheme.draw_scrim(self, Rect2(Vector2.ZERO, size), UiTheme.palette.overlay_dim)
 
 
 ## Clicks outside the buttons do nothing and never reach the screen behind.

@@ -1,14 +1,22 @@
 class_name SolvedPanel
 extends PanelContainer
-## "Solved!" card shown after the completion celebration: a ResultBreakdown
-## (elapsed, mistakes x 30 s, hints x 60 s, total) and a Continue button.
+## "Solved!" card shown after the completion celebration: the score time as
+## a big hero number, a ResultBreakdown under it (elapsed and the penalties,
+## or "No mistakes · no hints"; its Total row is hidden, the hero is the
+## total) and a Continue button. GameScreen dims the board behind it.
 ## Its Continue leads to the results screen (via GameScreen.continue_requested).
 ## Shown only in PLAY mode.
 
 signal continue_requested
 
+## Space between the lines, and extra space above Continue.
+const LINE_GAP: int = 12
+const BUTTON_GAP: float = 4.0
+
 var breakdown: ResultBreakdown
 var continue_button: Button
+## The score time, big (display weight, tabular figures).
+var hero_label: Label
 var _title: Label
 
 
@@ -17,22 +25,31 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	custom_minimum_size.x = UiTheme.PANEL_WIDTH
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 14)
+	box.add_theme_constant_override(&"separation", LINE_GAP)
 	add_child(box)
 
 	_title = Label.new()
 	_title.text = "Solved!"
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override(&"font_size", UiTheme.PAUSE_TITLE_FONT_SIZE)
+	_title.add_theme_font_size_override(&"font_size", UiTheme.SOLVED_TITLE_FONT_SIZE)
+	_title.add_theme_font_override(&"font", UiTheme.display_font())
 	box.add_child(_title)
 
-	breakdown = ResultBreakdown.new()
-	box.add_child(breakdown)
+	hero_label = Label.new()
+	hero_label.name = "HeroTime"
+	hero_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hero_label.add_theme_font_size_override(&"font_size", UiTheme.HERO_TIME_FONT_SIZE)
+	hero_label.add_theme_font_override(&"font", UiTheme.display_numeric_font())
+	box.add_child(hero_label)
 
-	continue_button = Button.new()
-	continue_button.name = "ContinueButton"
-	continue_button.text = "Continue"
-	continue_button.focus_mode = Control.FOCUS_NONE
+	breakdown = ResultBreakdown.new()
+	breakdown.show_total = false
+	box.add_child(breakdown)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = BUTTON_GAP
+	box.add_child(gap)
+
+	continue_button = UiTheme.make_button("ContinueButton", "Continue")
 	continue_button.custom_minimum_size.y = UiTheme.ACTION_BUTTON_HEIGHT
 	continue_button.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
 	continue_button.pressed.connect(continue_requested.emit)
@@ -44,8 +61,9 @@ func _ready() -> void:
 
 func _apply_theme() -> void:
 	add_theme_stylebox_override(&"panel", UiTheme.panel_box())
-	_title.add_theme_color_override(&"font_color", UiTheme.palette.solved)
-	UiTheme.style_button(continue_button)
+	_title.add_theme_color_override(&"font_color", UiTheme.palette.text)
+	hero_label.add_theme_color_override(&"font_color", UiTheme.palette.text)
+	UiTheme.style_button(continue_button, true)  # the primary action
 
 
 ## Continue at least the tap target (the panel fits the portrait board).
@@ -56,4 +74,5 @@ func apply_layout(layout: ScreenLayout) -> void:
 
 ## Fill the breakdown from a finished `game`.
 func show_result(game: GameState) -> void:
+	hero_label.text = TimeFormat.format_time(game.score_seconds())
 	breakdown.show_result(game)

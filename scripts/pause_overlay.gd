@@ -9,6 +9,10 @@ extends Control
 ## only sorts its children (deferred) once it is visible, which would leave
 ## the Resume button in the wrong place for input arriving in the same frame
 ## the overlay appears.
+##
+## The cover is rounded like the board. While the Back dialog is open over
+## it, set_content_shown(false) leaves only the plain cover, so no fragment
+## of "Paused" or Resume shows around the dialog.
 
 signal resume_requested
 
@@ -19,6 +23,8 @@ var resume_button: Button
 var note: Label
 var _title: Label
 var _button_height: float = UiTheme.ACTION_BUTTON_HEIGHT
+## The layout shows key hints (the note is shown with the content).
+var _key_hints: bool = true
 
 
 func _ready() -> void:
@@ -30,12 +36,10 @@ func _ready() -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title.add_theme_font_size_override(&"font_size", UiTheme.PAUSE_TITLE_FONT_SIZE)
+	_title.add_theme_font_override(&"font", UiTheme.display_font())
 	add_child(_title)
 
-	resume_button = Button.new()
-	resume_button.name = "ResumeButton"
-	resume_button.text = "Resume"
-	resume_button.focus_mode = Control.FOCUS_NONE
+	resume_button = UiTheme.make_button("ResumeButton", "Resume")
 	resume_button.add_theme_font_size_override(&"font_size", UiTheme.ACTION_FONT_SIZE)
 	resume_button.pressed.connect(resume_requested.emit)
 	add_child(resume_button)
@@ -53,9 +57,22 @@ func _ready() -> void:
 	_layout()
 
 
+## Show or hide the title, Resume and the note (the cover stays).
+func set_content_shown(shown: bool) -> void:
+	for c: Control in [_title, resume_button]:
+		c.visible = shown
+	note.visible = shown and _key_hints
+
+
+## True while the title and Resume are shown.
+func is_content_shown() -> bool:
+	return _title.visible
+
+
 ## Touch: no key reminder; the Resume button at least the tap target.
 func apply_layout(layout: ScreenLayout) -> void:
-	note.visible = layout.shows_key_hints()
+	_key_hints = layout.shows_key_hints()
+	note.visible = _key_hints and _title.visible
 	_button_height = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
 	resume_button.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 	_layout()
@@ -73,7 +90,10 @@ func _apply_theme() -> void:
 ## horizontally.
 func _layout() -> void:
 	var title_h: float = _title.get_minimum_size().y
-	var note_h: float = note.get_minimum_size().y if note.visible else -GAP
+	# Sized for the note whenever the layout shows key hints, even while
+	# the content is hidden behind the Back dialog, so the title and Resume
+	# come back exactly where they were.
+	var note_h: float = note.get_minimum_size().y if _key_hints else -GAP
 	var button_size := Vector2(200.0, _button_height)
 	var y: float = (size.y - (title_h + GAP + button_size.y + GAP + note_h)) * 0.5
 	_title.position = Vector2(0.0, y).round()
@@ -89,8 +109,7 @@ func _layout() -> void:
 func _draw() -> void:
 	var p: Palette = UiTheme.palette
 	var w: float = UiTheme.LINE_THICK_WIDTH
-	draw_rect(Rect2(Vector2.ZERO, size), p.pause_bg)
-	draw_rect(Rect2(Vector2(w, w) * 0.5, size - Vector2(w, w)), p.line_thick, false, w)
+	draw_style_box(UiTheme.box(p.pause_bg, p.line_thick, int(w), UiTheme.CORNER_RADIUS), Rect2(Vector2.ZERO, size))
 
 
 ## Clicks on the overlay (outside the Resume button) do nothing, and never

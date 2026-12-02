@@ -131,8 +131,11 @@ func _solved_game() -> GameState:
 func _test_hud(t: TestRunner) -> void:
 	var screen: GameScreen = await _spawn(t)
 	var s: GameState = screen.state
-	t.check("hud: title shows difficulty and date", screen.title_label.text == "Medium  ·  2 Jan 2026",
-		screen.title_label.text)
+	# Stage 9: the header is a chip (pips, the name in its accent, the muted date).
+	t.check("hud: title shows difficulty and date", screen.title_label.text == "Medium"
+		and screen.title_date.text == "·  2 Jan 2026" and screen.title_pips.visible
+		and screen.title_label.get_theme_color(&"font_color") == UiTheme.palette.difficulty_medium,
+		screen.title_label.text + screen.title_date.text)
 	t.check("hud: fresh time, no penalty, counts at 0", screen.time_label.text == "00:00"
 		and screen.penalty_label.text == "" and screen.mistakes_label.text == "Mistakes: 0"
 		and screen.hints_label.text == "Hints: 0" and not screen.review_label.visible)
@@ -163,12 +166,12 @@ func _test_hud(t: TestRunner) -> void:
 	t.check("hud: h:mm:ss from one hour", screen.time_label.text == "1:02:05", screen.time_label.text)
 	var col: Rect2 = Rect2(818, 54, 324, 612)
 	var inside: bool = true
-	for c: Control in [screen.title_label, screen.time_label, screen.penalty_label,
+	for c: Control in [screen.title_chip, screen.time_label, screen.penalty_label,
 			screen.mistakes_label, screen.hints_label, screen.pad, screen.hint_button, screen.undo_button]:
 		if not col.encloses(c.get_global_rect()):
 			inside = false
 	t.check("hud: everything fits in the right column", inside)
-	var title_r: Rect2 = screen.title_label.get_global_rect()
+	var title_r: Rect2 = screen.title_chip.get_global_rect()
 	var back_r: Rect2 = screen.back_button.get_global_rect()
 	var pause_r: Rect2 = screen.pause_button.get_global_rect()
 	t.check("hud: Back, the title and Pause share the top row (Back left of the board, Pause right of the column)",
@@ -295,10 +298,10 @@ func _test_pause_hides_board(t: TestRunner) -> void:
 	for d in range(1, 10):
 		if screen.pad.count_text(d) != "":
 			counts_hidden = false
-		if screen.pad.is_active(d) or screen.pad.is_dimmed(d) or not screen.pad.buttons[d - 1].disabled:
+		if screen.pad.is_active(d) or screen.pad.is_done(d) or not screen.pad.looks_disabled(d):
 			looks_hidden = false
 	t.check("hide: pad counts blanked", counts_hidden)
-	t.check("hide: no pressed or dimmed pad buttons, all disabled", looks_hidden)
+	t.check("hide: no pressed or done pad buttons, all disabled and looking it", looks_hidden)
 	t.check("hide: Hint / Erase / Undo disabled", screen.hint_button.disabled and screen.erase_button.disabled
 		and screen.undo_button.disabled and not screen.pause_button.disabled)
 	var p: Palette = UiTheme.palette

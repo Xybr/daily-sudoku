@@ -14,41 +14,63 @@ extends Control
 ## 1-5 pick a tab. The selected tab shows the active look, which is the
 ## keyboard selection here. Buttons never take Godot keyboard focus.
 ##
+## Tabs: one segmented control (a raised track holding five segments), each
+## segment showing the difficulty's name over its 1-5 pip meter; the
+## selected one is filled with the difficulty's accent. Landscape segments
+## are equal; portrait segments are as wide as their names plus an equal
+## share of the spare width, so all five fit one row at 540.
+##
+## Columns: when no shown row has a penalty, the table is just #, Date and
+## the time (Score and Time are equal then, and the penalty columns would be
+## all zeros); the Score column is titled "Time". Otherwise landscape shows
+## #, Date, Score, Time, Mistakes, Hints (a dash for none) and portrait #,
+## Date, Score, Time and Penalty ("+1:30", or a dash for none). Times use
+## tabular figures.
+##
 ## Layout (apply_layout()): landscape is a 720-tall block centred vertically
 ## with Back at its top left. Portrait fits 540 wide without smaller text:
-## the block starts at the top and the table drops Mistakes and Hints for a
-## compact "M/H" (mistakes / hints) column, and the tabs wrap to rows of
-## PORTRAIT_TAB_COLUMNS. Content stays inside the safe
-## area. On phones and tablets the key hint line is hidden.
+## the block starts at the top. Content stays inside the safe area. On phones
+## and tablets the key hint line is hidden.
 
 signal back_requested
 
-## Column widths (0 = not shown in that layout).
+## Column widths (0 = not shown in that layout), with penalties shown.
 const COLUMN_WIDTHS: Array[float] = [56.0, 120.0, 110.0, 110.0, 110.0, 80.0, 0.0]
-const PORTRAIT_COLUMN_WIDTHS: Array[float] = [44.0, 100.0, 110.0, 110.0, 0.0, 0.0, 80.0]
-const COLUMN_TITLES: Array[String] = ["#", "Date", "Score", "Time", "Mistakes", "Hints", "M/H"]
+const PORTRAIT_COLUMN_WIDTHS: Array[float] = [44.0, 96.0, 110.0, 110.0, 0.0, 0.0, 112.0]
+## When no shown row has a penalty: #, Date and the time only.
+const CLEAN_COLUMN_WIDTHS: Array[float] = [80.0, 180.0, 180.0, 0.0, 0.0, 0.0, 0.0]
+const PORTRAIT_CLEAN_COLUMN_WIDTHS: Array[float] = [64.0, 160.0, 160.0, 0.0, 0.0, 0.0, 0.0]
+const COLUMN_TITLES: Array[String] = ["#", "Date", "Score", "Time", "Mistakes", "Hints", "Penalty"]
 const DATE_COLUMN: int = 1
-## Portrait only: "mistakes/hints".
-const MH_COLUMN: int = 6
+const SCORE_COLUMN: int = 2
+## Portrait only: the penalty time ("+1:30", a dash for none).
+const PENALTY_COLUMN: int = 6
+## Columns holding times (tabular figures).
+const TIME_COLUMNS: Array[int] = [2, 3, 6]
+const NO_PENALTY: String = "—"
 
 # Landscape: a block centred vertically (offsets from the safe area's
-# middle), Back at its top left.
+# middle). Back sits on the title row at the tab track's left edge.
 const BLOCK_TOP: float = -340.0
 const BLOCK_BOTTOM: float = 344.0
-const BACK_TOP: float = -336.0
-const BACK_X: float = 18.0
 # Portrait: space from the safe area's edges; Back beside the title.
 const PORTRAIT_MARGIN: float = ScreenLayout.PORTRAIT_MARGIN
 # Controls (raised to the layout's tap target).
-const TAB_SIZE: Vector2 = Vector2(150.0, 46.0)
-## Tabs per row in portrait (landscape fits them all in one).
-const PORTRAIT_TAB_COLUMNS: int = 3
+## A landscape segment (portrait segments fit their names).
+const TAB_SIZE: Vector2 = Vector2(156.0, 50.0)
+## Space between the track's edge and the segments, and between segments.
+const TRACK_PADDING: float = 4.0
+## Portrait segment text (the min portrait size is 16).
+const PORTRAIT_TAB_FONT_SIZE: int = 18
+## Space between a segment's name and its pip meter.
+const TAB_PIP_GAP: float = 6.0
+## Portrait table rows (taller; the landscape block has no spare height).
+const PORTRAIT_ROW_HEIGHT: float = 44.0
 ## Height of the streak line (raised to the tap target like the old day row,
 ## so the block keeps its rhythm).
 const STREAK_HEIGHT: float = 44.0
 # Spacing.
 const BLOCK_GAP: int = 12
-const ROW_GAP: int = 10
 const KEYS_TEXT: String = "Tab, Up / Down or 1-5: difficulty  ·  Esc: back"
 
 var board: Leaderboard
@@ -79,7 +101,21 @@ var _title: Label
 var _header_cells: Array[Label] = []
 var _table: PanelContainer
 var _column: VBoxContainer
-var _tabs_row: HFlowContainer
+## The segmented control: a raised track holding the segments.
+var _tabs_track: PanelContainer
+var _tabs_row: HBoxContainer
+## Per tab: its pip meter.
+var _tab_pips: Array[DifficultyPips] = []
+## Segment text margins (top, bottom) placing the name over its pips.
+var _tab_margins: Vector2 = Vector2(-1.0, -1.0)
+## The header and row lines of the table (their height follows the layout).
+var _lines: Array[HBoxContainer] = []
+## Portrait: "Best 05:00 · Average 07:12 · 11 solved" for the difficulty, in a
+## card under the table.
+var summary: Label
+var _summary_card: PanelContainer
+## No shown row has a penalty (the compact columns are used).
+var _clean: bool = true
 
 
 func _ready() -> void:
@@ -94,7 +130,7 @@ func _ready() -> void:
 	# Back and the block are placed by _relayout().
 	back_button = IconButton.new()
 	back_button.name = "BackButton"
-	back_button.focus_mode = Control.FOCUS_NONE
+	UiTheme.wire_button(back_button)
 	back_button.set_symbol(IconButton.Icon.BACK, "Back")
 	add_child(back_button)
 	back_button.pressed.connect(go_back)
@@ -116,22 +152,30 @@ func _ready() -> void:
 	_title.text = "Leaderboard"
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.add_theme_font_size_override(&"font_size", UiTheme.SCREEN_TITLE_FONT_SIZE - 4)
+	_title.add_theme_font_override(&"font", UiTheme.display_font())
 	column.add_child(_title)
 
 	var tabs_center := CenterContainer.new()
 	tabs_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(tabs_center)
-	var tabs := HFlowContainer.new()
-	tabs.alignment = FlowContainer.ALIGNMENT_CENTER
+	_tabs_track = PanelContainer.new()
+	_tabs_track.name = "TabsTrack"
+	_tabs_track.mouse_filter = Control.MOUSE_FILTER_STOP
+	tabs_center.add_child(_tabs_track)
+	var tabs := HBoxContainer.new()
 	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tabs.add_theme_constant_override(&"h_separation", ROW_GAP)
-	tabs.add_theme_constant_override(&"v_separation", ROW_GAP)
-	tabs_center.add_child(tabs)
+	tabs.add_theme_constant_override(&"separation", int(TRACK_PADDING))
+	_tabs_track.add_child(tabs)
 	_tabs_row = tabs
 	for d: int in Daily.DIFFICULTIES:
 		var b: Button = _button("Tab" + Daily.display_name(d), Daily.display_name(d), tabs)
 		b.pressed.connect(select_difficulty.bind(d))
 		tab_buttons.append(b)
+		var pips := DifficultyPips.new()
+		pips.name = "Pips"
+		pips.difficulty = d
+		b.add_child(pips)
+		_tab_pips.append(pips)
 
 	streak_label = Label.new()
 	streak_label.name = "StreakLabel"
@@ -166,6 +210,14 @@ func _ready() -> void:
 	footer_label.custom_minimum_size.y = UiTheme.TABLE_ROW_HEIGHT
 	footer_label.add_theme_font_size_override(&"font_size", UiTheme.TABLE_FONT_SIZE)
 	table.add_child(footer_label)
+	_summary_card = PanelContainer.new()
+	_summary_card.name = "Summary"
+	_summary_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_summary_card)
+	summary = Label.new()
+	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary.add_theme_font_override(&"font", UiTheme.numeric_font())
+	_summary_card.add_child(summary)
 	keys_label = Label.new()
 	keys_label.text = KEYS_TEXT
 	keys_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -175,6 +227,8 @@ func _ready() -> void:
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
 	_apply_theme()
 	resized.connect(_relayout)
+	_tabs_track.item_rect_changed.connect(_place_back)
+	_title.item_rect_changed.connect(_place_back)
 	_relayout()
 
 
@@ -198,10 +252,6 @@ func _relayout() -> void:
 		_column.anchor_bottom = 1.0
 		_column.offset_top = area.position.y + PORTRAIT_MARGIN
 		_column.offset_bottom = area.end.y - size.y - PORTRAIT_MARGIN
-		back_button.anchor_top = 0.0
-		back_button.anchor_bottom = 0.0
-		back_button.offset_left = area.position.x + PORTRAIT_MARGIN
-		back_button.offset_top = area.position.y + PORTRAIT_MARGIN
 	else:
 		# A 720-tall block centred in the safe area (Back 24 px from its top).
 		var mid: float = area.get_center().y - size.y * 0.5
@@ -209,49 +259,87 @@ func _relayout() -> void:
 		_column.anchor_bottom = 0.5
 		_column.offset_top = mid + BLOCK_TOP
 		_column.offset_bottom = mid + BLOCK_BOTTOM
-		back_button.anchor_top = 0.5
-		back_button.anchor_bottom = 0.5
-		back_button.offset_left = area.position.x + BACK_X
-		back_button.offset_top = mid + BACK_TOP
-	back_button.offset_right = back_button.offset_left + back_size.x
-	back_button.offset_bottom = back_button.offset_top + back_size.y
 	var side: float = PORTRAIT_MARGIN if portrait else 0.0
 	_column.offset_left = area.position.x + side
 	_column.offset_right = area.end.x - size.x - side
-	_title.custom_minimum_size.y = back_size.y if portrait else 0.0
+	# The title row is the header: as tall as Back, which sits on it at the
+	# tab track's left edge (placed by _place_back() once the column sorts).
+	_title.custom_minimum_size.y = back_size.y
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-
+	back_button.size = back_size
 	back_button.custom_minimum_size = back_size
-	# The flow's width sets how many tabs share a row (a short last row is
-	# centred).
-	var tab_size: Vector2 = layout.target_size(TAB_SIZE)
-	var per_row: int = PORTRAIT_TAB_COLUMNS if portrait else tab_buttons.size()
-	_tabs_row.custom_minimum_size.x = per_row * tab_size.x + (per_row - 1) * ROW_GAP
-	for b: Button in tab_buttons:
-		b.custom_minimum_size = tab_size
-	for b: Button in tab_buttons:
-		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
+	for line: HBoxContainer in _lines:
+		line.custom_minimum_size.y = PORTRAIT_ROW_HEIGHT if portrait else UiTheme.TABLE_ROW_HEIGHT
+	summary.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE - 2))
+	_size_tabs(area.size.x - side * 2.0)
 	streak_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.NAV_FONT_SIZE))
 	streak_label.custom_minimum_size.y = layout.target(STREAK_HEIGHT)
-
-	for c in COLUMN_WIDTHS.size():
-		var w: float = PORTRAIT_COLUMN_WIDTHS[c] if portrait else COLUMN_WIDTHS[c]
-		_header_cells[c].custom_minimum_size.x = w
-		for cells: Array in row_cells:
-			(cells[c] as Label).custom_minimum_size.x = w
 	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	for l: Label in [empty_label, footer_label, keys_label]:
 		l.autowrap_mode = wrap
 	keys_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.CARD_DETAIL_FONT_SIZE))
 	keys_label.visible = layout.shows_key_hints()
 	refresh()
+	_place_back.call_deferred()
 
 
-## Whether table column `c` is shown in the current layout.
-func column_shown(c: int) -> bool:
+## Back on the header row: its left edge on the tab track's, centred on the
+## title (after the containers have placed them).
+func _place_back() -> void:
+	if not is_node_ready():
+		return
+	var to_local: Transform2D = get_global_transform().affine_inverse()
+	var track: Rect2 = to_local * _tabs_track.get_global_rect()
+	var title: Rect2 = to_local * _title.get_global_rect()
+	back_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	back_button.position = Vector2(track.position.x, title.get_center().y - back_button.size.y * 0.5).round()
+
+
+## Segment sizes for a column `width` wide: equal in landscape; in portrait
+## each name's width plus an equal share of the rest (one row of five).
+func _size_tabs(width: float) -> void:
+	var portrait: bool = layout.is_portrait()
+	var font_size: int = layout.font(PORTRAIT_TAB_FONT_SIZE if portrait else UiTheme.NAV_FONT_SIZE)
+	var h: float = layout.target(TAB_SIZE.y)
+	var n: int = tab_buttons.size()
+	var font: Font = get_theme_default_font()
+	var texts: Array[float] = []
+	var total: float = 0.0
+	for b: Button in tab_buttons:
+		var w: float = font.get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		texts.append(w)
+		total += w
+	var inner: float = width - TRACK_PADDING * (n + 1)
+	var share: float = maxf(0.0, (inner - total) / n)
+	for i in n:
+		var b: Button = tab_buttons[i]
+		b.add_theme_font_size_override(&"font_size", font_size)
+		var w: float = floorf(texts[i] + share) if portrait else layout.target(TAB_SIZE.x)
+		b.custom_minimum_size = Vector2(maxf(w, layout.target(0.0)), h)
+		# The name and its pips are one group, centred vertically.
+		var text_h: float = font.get_height(font_size)
+		var top: float = floorf((h - (text_h + TAB_PIP_GAP + UiTheme.PIP_SIZE)) * 0.5)
+		_tab_margins = Vector2(top, h - top - text_h)
+		var pips: DifficultyPips = _tab_pips[i]
+		pips.position = Vector2(0.0, top + text_h + TAB_PIP_GAP)
+		pips.size = Vector2(b.custom_minimum_size.x, UiTheme.PIP_SIZE)
+
+
+## No shown row has a mistake or a hint (the compact columns are used).
+func is_clean() -> bool:
+	return _clean
+
+
+## Table column widths for the current layout and rows (0 = hidden).
+func column_widths() -> Array[float]:
 	if layout.is_portrait():
-		return PORTRAIT_COLUMN_WIDTHS[c] > 0.0
-	return COLUMN_WIDTHS[c] > 0.0
+		return PORTRAIT_CLEAN_COLUMN_WIDTHS if _clean else PORTRAIT_COLUMN_WIDTHS
+	return CLEAN_COLUMN_WIDTHS if _clean else COLUMN_WIDTHS
+
+
+## Whether table column `c` is shown in the current layout and rows.
+func column_shown(c: int) -> bool:
+	return column_widths()[c] > 0.0
 
 
 ## Back, Esc and the Android back button: back to the title.
@@ -270,10 +358,7 @@ func _row(parent: Control, separation: int) -> HBoxContainer:
 
 ## A button (sized by _relayout()).
 func _button(node_name: String, text: String, parent: Control) -> Button:
-	var b := Button.new()
-	b.name = node_name
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
+	var b: Button = UiTheme.make_button(node_name, text)
 	parent.add_child(b)
 	return b
 
@@ -285,6 +370,7 @@ func _make_row(parent: Control) -> Array[Label]:
 	line.add_theme_constant_override(&"separation", 0)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(line)
+	_lines.append(line)
 	var cells: Array[Label] = []
 	for c in COLUMN_WIDTHS.size():
 		var l := Label.new()
@@ -293,6 +379,8 @@ func _make_row(parent: Control) -> Array[Label]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.clip_text = true
 		l.add_theme_font_size_override(&"font_size", UiTheme.TABLE_FONT_SIZE)
+		if TIME_COLUMNS.has(c):
+			l.add_theme_font_override(&"font", UiTheme.numeric_font())
 		line.add_child(l)
 		cells.append(l)
 	return cells
@@ -306,9 +394,10 @@ func _apply_theme() -> void:
 	empty_label.add_theme_color_override(&"font_color", p.text_muted)
 	footer_label.add_theme_color_override(&"font_color", p.text)
 	keys_label.add_theme_color_override(&"font_color", p.text_muted)
-	var sb: StyleBoxFlat = UiTheme.box(p.panel_bg, p.panel_border, 1, UiTheme.CORNER_RADIUS)
-	sb.set_content_margin_all(14.0)
-	_table.add_theme_stylebox_override(&"panel", sb)
+	_table.add_theme_stylebox_override(&"panel", UiTheme.card_box())
+	_summary_card.add_theme_stylebox_override(&"panel", UiTheme.card_box())
+	summary.add_theme_color_override(&"font_color", p.text_muted)
+	_tabs_track.add_theme_stylebox_override(&"panel", UiTheme.track_box())
 	for i in COLUMN_TITLES.size():
 		_header_cells[i].text = COLUMN_TITLES[i]
 		_header_cells[i].add_theme_color_override(&"font_color", p.text_muted)
@@ -360,29 +449,47 @@ func refresh() -> void:
 	if board != null:
 		shown = board.top(difficulty)
 	for i in tab_buttons.size():
-		_style_toggle(tab_buttons[i], i == difficulty)
+		_style_toggle(i, i == difficulty)
 	streak_label.text = streak_text(board.streak(difficulty, today) if board != null else Leaderboard.Streak.new())
 	var hl: int = highlighted_row()
+	_clean = true
+	for e: Leaderboard.Entry in shown:
+		if e.mistakes > 0 or e.hints > 0:
+			_clean = false
+	var widths: Array[float] = column_widths()
 	for c in _header_cells.size():
-		_header_cells[c].visible = column_shown(c)
+		_header_cells[c].visible = widths[c] > 0.0
+		_header_cells[c].custom_minimum_size.x = widths[c]
+	_header_cells[SCORE_COLUMN].text = "Time" if _clean else COLUMN_TITLES[SCORE_COLUMN]
 	for i in rows.size():
 		var cells: Array = row_cells[i]
 		for c in cells.size():
-			(cells[c] as Label).visible = column_shown(c)
+			(cells[c] as Label).visible = widths[c] > 0.0
+			(cells[c] as Label).custom_minimum_size.x = widths[c]
 		if i >= shown.size():
 			rows[i].visible = false
 			continue
 		rows[i].visible = true
 		var e: Leaderboard.Entry = shown[i]
+		var penalty: int = e.score_s - e.elapsed_s
 		var values: Array[String] = ["%d" % (i + 1), Daily.numeric_date(e.date, today),
-			TimeFormat.format_time(e.score_s), TimeFormat.format_time(e.elapsed_s), "%d" % e.mistakes,
-			"%d" % e.hints, "%d/%d" % [e.mistakes, e.hints]]
+			TimeFormat.format_time(e.score_s), TimeFormat.format_time(e.elapsed_s), _count_text(e.mistakes),
+			_count_text(e.hints), TimeFormat.format_penalty(penalty) if penalty > 0 else NO_PENALTY]
 		for c in values.size():
 			var l: Label = cells[c]
 			l.text = values[c]
-			l.add_theme_color_override(&"font_color", p.text if c != 0 else p.text_muted)
-		var bg: Color = p.row_highlight if i == hl else (p.row_alt if i % 2 == 1 else p.panel_bg)
-		var sb: StyleBoxFlat = UiTheme.box(bg, bg, 0, 6)
+			var color: Color = p.text
+			if (c == 0 and i != hl) or values[c] == NO_PENALTY:
+				color = p.text_muted
+			elif c == PENALTY_COLUMN:
+				color = p.text_penalty
+			l.add_theme_color_override(&"font_color", color)
+		var sb: StyleBoxFlat
+		if i == hl:
+			sb = UiTheme.row_highlight_box(p.difficulty_accent(difficulty))
+		else:
+			var bg: Color = p.row_alt if i % 2 == 1 else p.panel_bg
+			sb = UiTheme.box(bg, bg, 0, UiTheme.RADIUS_SMALL)
 		rows[i].add_theme_stylebox_override(&"panel", sb)
 	empty_label.visible = shown.is_empty()
 	empty_label.text = "No %s results yet." % Daily.display_name(difficulty)
@@ -391,11 +498,40 @@ func refresh() -> void:
 		footer_label.text = "Your result: #%d  ·  %s  ·  %s" % [board.rank_of(highlight, true),
 			Daily.numeric_date(highlight.date, today), TimeFormat.format_time(highlight.score_s)]
 		footer_label.visible = true
+	_refresh_summary()
 
 
-## A tab: the active look when on.
-func _style_toggle(b: Button, on: bool) -> void:
-	UiTheme.style_button(b, on)
+## Portrait: the difficulty's best and average score and how many dailies
+## were solved, in a card under the table (hidden in landscape, whose block
+## has no spare height, and with no results).
+func _refresh_summary() -> void:
+	var all: Array[Leaderboard.Entry] = []
+	if board != null:
+		all = board.top(difficulty, "", -1)
+	_summary_card.visible = layout.is_portrait() and not all.is_empty()
+	if all.is_empty():
+		summary.text = ""
+		return
+	var total: int = 0
+	for e: Leaderboard.Entry in all:
+		total += e.score_s
+	summary.text = "Best %s  ·  Average %s  ·  %d solved" % [TimeFormat.format_time(all[0].score_s),
+		TimeFormat.format_time(roundi(float(total) / all.size())), all.size()]
+
+
+## A mistakes / hints count: the number, or a dash for none.
+static func _count_text(n: int) -> String:
+	return "%d" % n if n > 0 else NO_PENALTY
+
+
+## Tab `i`: filled with its difficulty's accent when on.
+func _style_toggle(i: int, on: bool) -> void:
+	var p: Palette = UiTheme.palette
+	var b: Button = tab_buttons[i]
+	UiTheme.style_segment(b, p.difficulty_accent(i), on, _tab_margins.x, _tab_margins.y)
+	var pips: DifficultyPips = _tab_pips[i]
+	pips.fill_override = p.text_on_accent if on else DifficultyPips.NO_OVERRIDE
+	pips.empty_override = UiTheme.faint(p.text_on_accent) if on else DifficultyPips.NO_OVERRIDE
 
 
 func _unhandled_input(event: InputEvent) -> void:

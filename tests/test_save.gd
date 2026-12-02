@@ -261,27 +261,30 @@ func _test_status(t: TestRunner) -> void:
 	var board := Leaderboard.new(_path("status_board.json"))
 	var today: String = "2026-11-23"
 	var s: DailyStatus = DailyStatus.build(store, board, today, 0)
-	t.check("status: not started", s.state == DailyStatus.State.NOT_STARTED and s.status_text() == "Not started")
+	t.check("status: not started", s.state == DailyStatus.State.NOT_STARTED and s.status_text() == "Not started"
+		and s.state_text() == "Not started" and s.time_text() == "" and s.detail_text() == ""
+		and s.action_text() == "Start")
 	var g: GameState = _in_progress(today, 0)
 	store.put_game(g)
 	s = DailyStatus.build(store, board, today, 0)
 	t.check("status: in progress shows the score time so far (with penalties)",
 		s.state == DailyStatus.State.IN_PROGRESS and s.score_s == 42 + 30
-		and s.status_text() == "In progress — 01:12" and s.detail_text() == "00:42 played + 0:30 penalties", s.detail_text())
+		and s.status_text() == "In progress — 01:12" and s.state_text() == "In progress" and s.time_text() == "01:12"
+		and s.detail_text() == "+0:30 penalties" and s.action_text() == "Resume", s.detail_text())
 	var done: GameState = U.solved_daily(today, 1, 200.0)
 	store.put_game(done)
 	store.set_finished_at(today, 1, 1000)
 	s = DailyStatus.build(store, board, today, 1)
 	t.check("status: solved, not submitted", s.state == DailyStatus.State.SOLVED and not s.submitted
 		and s.status_text() == "Solved — " + TimeFormat.format_time(done.score_seconds())
-		and s.detail_text().contains("not saved"))
+		and s.detail_text() == "Result not saved" and s.action_text() == "Save result")
 	var faster: Leaderboard.Entry = Leaderboard.Entry.from_game(U.solved_daily("2026-11-20", 1, 50.0), "Bo", 5)
 	board.add(faster)
 	board.add(Leaderboard.Entry.from_game(done, "Ann", 1000))
 	store.set_submitted(today, 1)
 	s = DailyStatus.build(store, board, today, 1)
 	t.check("status: solved and submitted shows the all-time rank", s.submitted and s.rank == 2
-		and s.detail_text() == "Rank #2 all-time", s.detail_text())
+		and s.detail_text() == "Rank #2 all-time" and s.action_text() == "View", s.detail_text())
 
 	# Earlier dailies that still need the player, most recent first.
 	store.put_game(_in_progress("2026-11-22", 2))

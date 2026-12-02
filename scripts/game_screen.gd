@@ -77,6 +77,10 @@ signal save_requested
 
 enum Mode { PLAY, REVIEW }
 
+## Space between the header chip's pips, name and date; the date is this
+## much smaller than the name.
+const TITLE_CHIP_GAP: int = 10
+const TITLE_DATE_SMALLER: int = 4
 ## A periodic save every this many seconds of play.
 const CHECKPOINT_SECONDS: int = 2
 
@@ -110,6 +114,16 @@ var confirm: ConfirmPanel
 var layout: ScreenLayout = ScreenLayout.new()
 ## Where the parts were placed by the last relayout.
 var placed: GameLayout
+## Veils the board behind the Solved panel (shown with it; never takes
+## clicks).
+var solved_scrim: Control
+## The header's difficulty chip: pips, the difficulty name (title_label, in
+## its accent) and the muted date (title_date).
+var title_chip: HBoxContainer
+var title_pips: DifficultyPips
+var title_date: Label
+## Difficulty of the bound game (the chip's accent), or -1.
+var _title_difficulty: int = -1
 
 @onready var background: ColorRect = %Background
 @onready var board: BoardView = %Board
@@ -129,6 +143,7 @@ var placed: GameLayout
 @onready var time_label: Label = %TimeLabel
 @onready var penalty_label: Label = %PenaltyLabel
 @onready var review_label: Label = %ReviewLabel
+@onready var stats_row: HBoxContainer = %StatsRow
 @onready var mistakes_label: Label = %MistakesLabel
 @onready var hints_label: Label = %HintsLabel
 @onready var back_button: IconButton = %BackButton
@@ -138,7 +153,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
 	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
-		b.focus_mode = Control.FOCUS_NONE
+		UiTheme.wire_button(b)
+	_build_title_chip()
 	pause_overlay.visible = false
 	solved_panel.visible = false
 	board.cell_clicked.connect(_on_cell_clicked)
@@ -150,9 +166,23 @@ func _ready() -> void:
 	pause_overlay.resume_requested.connect(_on_resume_pressed)
 	solved_panel.continue_requested.connect(_on_continue_pressed)
 	back_button.pressed.connect(request_back)
+	solved_scrim = Control.new()
+	solved_scrim.name = "SolvedScrim"
+	solved_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	solved_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	solved_scrim.visible = false
+	solved_scrim.draw.connect(_draw_scrim)
+	board_area.add_child(solved_scrim)
+	board_area.move_child(solved_scrim, solved_panel.get_parent().get_index())
+	solved_panel.visibility_changed.connect(func() -> void: solved_scrim.visible = solved_panel.visible)
+	time_label.add_theme_font_override(&"font", UiTheme.display_numeric_font())
+	penalty_label.add_theme_font_override(&"font", UiTheme.numeric_font())
+	review_label.add_theme_font_override(&"font", UiTheme.display_numeric_font())
 	confirm = ConfirmPanel.new()
 	confirm.name = "BackConfirm"
 	add_child(confirm)
+	# Only the plain cover shows around the Back dialog (no clipped "Paused").
+	confirm.visibility_changed.connect(func() -> void: pause_overlay.set_content_shown(not confirm.visible))
 	confirm.cancelled.connect(_on_confirm_stay)
 	confirm.confirmed.connect(_on_confirm_leave)
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
@@ -167,18 +197,50 @@ func _ready() -> void:
 		bind(args[0], args[1], args[2])
 
 
+## The header chip: TitleLabel (from the scene) moves into an HBox with the
+## pip meter before it and the date after it.
+func _build_title_chip() -> void:
+	title_chip = HBoxContainer.new()
+	title_chip.name = "TitleChip"
+	title_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_chip.add_theme_constant_override(&"separation", TITLE_CHIP_GAP)
+	frame.add_child(title_chip)
+	title_pips = DifficultyPips.new()
+	title_pips.name = "TitlePips"
+	title_pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_chip.add_child(title_pips)
+	title_label.reparent(title_chip)
+	title_label.clip_text = false
+	title_label.add_theme_font_override(&"font", UiTheme.display_font())
+	title_date = Label.new()
+	title_date.name = "TitleDate"
+	title_date.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_chip.add_child(title_date)
+
+
 ## Colours from the active palette (on _ready and on every palette change).
 func _apply_theme() -> void:
 	var p: Palette = UiTheme.palette
 	background.color = p.background
 	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
 		UiTheme.style_button(b)
-	title_label.add_theme_color_override(&"font_color", p.text)
+	title_label.add_theme_color_override(&"font_color",
+		p.difficulty_accent(_title_difficulty) if _title_difficulty >= 0 else p.text)
+	title_date.add_theme_color_override(&"font_color", p.text_muted)
 	time_label.add_theme_color_override(&"font_color", p.text)
 	penalty_label.add_theme_color_override(&"font_color", p.text_penalty)
 	review_label.add_theme_color_override(&"font_color", p.solved)
 	mistakes_label.add_theme_color_override(&"font_color", p.text_muted)
 	hints_label.add_theme_color_override(&"font_color", p.text_muted)
+	solved_scrim.queue_redraw()
+
+
+## The veil behind the Solved panel (the shared scrim helper, in the
+## background colour, rounded like the board): the finished board reads
+## faded under the panel.
+func _draw_scrim() -> void:
+	UiTheme.draw_scrim(solved_scrim, Rect2(Vector2.ZERO, solved_scrim.size), UiTheme.palette.solved_veil,
+		UiTheme.CORNER_RADIUS)
 
 
 ## Use `p_layout` (orientation, touch sizes, safe area) from now on and
@@ -197,33 +259,50 @@ func _relayout() -> void:
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 	for b: Button in [hint_button, erase_button, undo_button]:
 		b.custom_minimum_size.y = layout.target(UiTheme.ACTION_BUTTON_HEIGHT)
-	title_label.add_theme_font_size_override(&"font_size",
-		layout.font(UiTheme.PORTRAIT_TITLE_FONT_SIZE if portrait else UiTheme.TITLE_FONT_SIZE))
-	time_label.add_theme_font_size_override(&"font_size",
-		layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE if portrait else UiTheme.TIME_FONT_SIZE))
+	var title_font: int = layout.font(UiTheme.PORTRAIT_TITLE_FONT_SIZE if portrait else UiTheme.TITLE_FONT_SIZE)
+	title_label.add_theme_font_size_override(&"font_size", title_font)
+	title_date.add_theme_font_size_override(&"font_size", layout.font(title_font - TITLE_DATE_SMALLER))
 	penalty_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.PENALTY_FONT_SIZE))
 	review_label.add_theme_font_size_override(&"font_size",
 		layout.font(UiTheme.PORTRAIT_REVIEW_FONT_SIZE if portrait else UiTheme.REVIEW_FONT_SIZE))
 	for l: Label in [mistakes_label, hints_label]:
 		l.add_theme_font_size_override(&"font_size", layout.font(UiTheme.HUD_FONT_SIZE))
-	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if portrait else HORIZONTAL_ALIGNMENT_LEFT
 	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if portrait \
-			else TextServer.OVERRUN_NO_TRIMMING
+	title_chip.alignment = BoxContainer.ALIGNMENT_CENTER if portrait else BoxContainer.ALIGNMENT_BEGIN
+	# Portrait: the HUD is a centred stack at the bottom of its band, just
+	# above the board.
+	var centred: BoxContainer.AlignmentMode = BoxContainer.ALIGNMENT_CENTER if portrait \
+			else BoxContainer.ALIGNMENT_BEGIN
+	hud.alignment = BoxContainer.ALIGNMENT_END if portrait else BoxContainer.ALIGNMENT_BEGIN
+	time_row.alignment = centred
+	stats_row.alignment = centred
+	review_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if portrait else HORIZONTAL_ALIGNMENT_LEFT
+	penalty_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if portrait else Control.SIZE_EXPAND_FILL
 
-	var g: GameLayout = GameLayout.compute(Rect2(Vector2.ZERO, size), layout,
-		title_label.get_combined_minimum_size().y, hud.get_combined_minimum_size(),
-		actions.visible)
+	# The HUD's size with the large and the normal portrait timer; GameLayout
+	# picks the large one when the board keeps its full width with it.
+	var full := Rect2(Vector2.ZERO, size)
+	var normal_font: int = layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE if portrait else UiTheme.TIME_FONT_SIZE)
+	var hud_large := Vector2.ZERO
+	if portrait:
+		time_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE_LARGE))
+		hud_large = hud.get_combined_minimum_size()
+	time_label.add_theme_font_size_override(&"font_size", normal_font)
+	var g: GameLayout = GameLayout.compute(full, layout, title_chip.get_combined_minimum_size().y,
+		hud.get_combined_minimum_size(), actions.visible, hud_large)
+	if g.large_timer:
+		time_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE_LARGE))
+	_align_penalty_baseline()
 	placed = g
 	_place(frame, g.frame)
 	frame.scale = Vector2.ONE * g.frame_scale
 	_place(back_button, g.back)
 	_place(pause_button, g.pause)
-	_place(title_label, g.title)
+	_place(title_chip, g.title)
 	_place(hud, g.hud)
 	_place(board_area, g.board)
 	board.set_side(g.board.size.x)
-	pad.configure(g.pad_button, g.pad_gap, layout.font(UiTheme.PAD_COUNT_FONT_SIZE))
+	pad.configure(g.pad_button, g.pad_gap)
 	pad.position = g.pad.position
 	actions.vertical = g.actions_vertical
 	actions.add_theme_constant_override(&"separation", int(g.actions_gap))
@@ -231,6 +310,20 @@ func _relayout() -> void:
 	pause_overlay.apply_layout(layout)
 	solved_panel.apply_layout(layout)
 	confirm.apply_layout(layout)
+
+
+## The penalty ("+1:30") sits on the big timer's baseline: bottom-aligned,
+## lifted by the difference of the two fonts' descents.
+func _align_penalty_baseline() -> void:
+	var tf: Font = time_label.get_theme_font(&"font")
+	var pf: Font = penalty_label.get_theme_font(&"font")
+	var lift: float = tf.get_descent(time_label.get_theme_font_size(&"font_size")) \
+			- pf.get_descent(penalty_label.get_theme_font_size(&"font_size"))
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_bottom = maxf(0.0, lift)
+	penalty_label.add_theme_stylebox_override(&"normal", sb)
+	penalty_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	penalty_label.size_flags_vertical = Control.SIZE_FILL
 
 
 static func _place(c: Control, r: Rect2) -> void:
@@ -276,12 +369,24 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 		var sig: Signal = pair[0]
 		sig.connect(pair[1])
 	var p: Puzzle = game.puzzle
-	title_label.text = Daily.display_name(p.display_difficulty()) + ("" if p.date == "" else "  ·  " + Daily.medium_date(p.date))
+	_set_title(p.display_difficulty(), "" if p.date == "" else Daily.medium_date(p.date))
 	_checkpoint = _checkpoint_index()
 	_refresh_hud()
 	_relayout()  # the HUD's height depends on the mode
 	if mode == Mode.PLAY and game.is_complete():
 		_show_solved_panel()
+
+
+## The header chip for `difficulty` (-1 = none: empty) and `date` text.
+func _set_title(difficulty: int, date: String) -> void:
+	_title_difficulty = difficulty
+	title_label.text = Daily.display_name(difficulty) if difficulty >= 0 else ""
+	title_date.text = ("·  " + date) if date != "" else ""
+	title_pips.visible = difficulty >= 0
+	if difficulty >= 0:
+		title_pips.difficulty = difficulty
+	title_label.add_theme_color_override(&"font_color",
+		UiTheme.palette.difficulty_accent(difficulty) if difficulty >= 0 else UiTheme.palette.text)
 
 
 ## [signal, handler] pairs this screen keeps on the bound game.
@@ -621,7 +726,7 @@ func _refresh_hud() -> void:
 
 
 func _refresh_hud_empty() -> void:
-	title_label.text = ""
+	_set_title(-1, "")
 	time_row.visible = true
 	actions.visible = true
 	review_label.visible = false

@@ -68,9 +68,9 @@ func _check_sync(t: TestRunner, screen: GameScreen, label: String) -> void:
 		if screen.pad.count_text(d) != str(s.remaining(d)):
 			ok = false
 			detail = "pad %d count" % d
-		if screen.pad.is_dimmed(d) != (s.remaining(d) == 0):
+		if screen.pad.is_done(d) != (s.remaining(d) == 0) or screen.pad.looks_disabled(d):
 			ok = false
-			detail = "pad %d dim" % d
+			detail = "pad %d done check / enabled look" % d
 	if screen.undo_button.disabled == s.can_undo() or screen.erase_button.disabled == s.can_erase():
 		ok = false
 		detail = "button enabled state"
@@ -372,11 +372,11 @@ func _test_completion(t: TestRunner) -> void:
 	screen.finish_celebration()
 	t.check("complete: Solved panel shown", screen.solved_panel.visible and not screen.is_celebrating())
 	_check_sync(t, screen, "complete")
-	var dimmed: bool = true
+	var all_done: bool = true
 	for d in range(1, 10):
-		if not screen.pad.is_dimmed(d):
-			dimmed = false
-	t.check("complete: every pad button dimmed", dimmed)
+		if not screen.pad.is_done(d) or screen.pad.looks_disabled(d) or screen.pad.buttons[d - 1].disabled:
+			all_done = false
+	t.check("complete: every pad button shows the done check and stays enabled (it toggles the highlight)", all_done)
 	_click_cell(t, screen, 2)
 	t.check("complete: board no longer selects", s.selected == -1)
 	await _free(t, screen)

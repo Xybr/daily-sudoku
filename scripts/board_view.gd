@@ -40,6 +40,12 @@ var animate: bool = false
 ## follow it. Set through set_side().
 var side: float = UiTheme.BOARD_SIZE
 
+## Cached boxes (see _rebuild_styles()).
+var _board_box: StyleBoxFlat
+var _border_box: StyleBoxFlat
+var _ring_box: StyleBoxFlat
+## Corner-cell fills: top-left, top-right, bottom-left, bottom-right.
+var _corner_boxes: Array[StyleBoxFlat] = []
 ## cell -> [Anim, seconds since start] for the running cell animations.
 var _anims: Dictionary = {}
 ## state.history.size() after the last move seen (to tell a new move from an
@@ -61,7 +67,27 @@ func _ready() -> void:
 
 ## Colours are read from UiTheme.palette at draw time; just redraw.
 func _apply_theme() -> void:
+	_rebuild_styles()
 	queue_redraw()
+
+
+## Build the cached boxes (board card, outer border, selection ring, the
+## four corner-cell fills) from the active palette. Runs on a palette
+## change; _draw only recolours the corner fills.
+func _rebuild_styles() -> void:
+	var p: Palette = UiTheme.palette
+	var rad: int = UiTheme.CORNER_RADIUS
+	_board_box = UiTheme.box(p.board_bg, p.board_bg, 0, rad, UiTheme.Elevation.CARD)
+	_border_box = UiTheme.box(Color(p.line_thick, 0.0), p.line_thick, int(UiTheme.LINE_THICK_WIDTH), rad)
+	_border_box.draw_center = false
+	_ring_box = UiTheme.box(Color(p.selected_outline, 0.0), p.selected_outline, int(UiTheme.SELECTED_OUTLINE_WIDTH),
+		UiTheme.SELECTED_RING_RADIUS)
+	_ring_box.draw_center = false
+	_corner_boxes.clear()
+	for corner: Corner in [CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT]:
+		var sb: StyleBoxFlat = UiTheme.box(p.board_bg, p.board_bg, 0, 0)
+		sb.set_corner_radius(corner, rad)
+		_corner_boxes.append(sb)
 
 
 ## Resize the board to a `p_side` square (the layout calls this).
@@ -289,21 +315,37 @@ func digit_color(i: int) -> Color:
 func _draw() -> void:
 	var p: Palette = UiTheme.palette
 	var full := Rect2(Vector2.ZERO, Vector2(side, side))
-	draw_rect(full, p.board_bg)
+	# The board is a raised card: rounded like the buttons, with a soft
+	# shadow; corner cells follow the rounding.
+	if _board_box == null:
+		_rebuild_styles()
+	draw_style_box(_board_box, full)
 	digits_drawn = 0
 	var visible_state: bool = state != null and not state.paused
 	if visible_state:
 		for i in SudokuGrid.SIZE:
 			var fill: Color = cell_fill(i)
 			if fill != p.board_bg:
-				draw_rect(cell_rect(i), fill)
+				_fill_cell(i, fill)
 	_draw_lines(p)
 	if not visible_state:
 		return
 	if state.selected != GameState.NO_CELL:
-		var w: float = UiTheme.SELECTED_OUTLINE_WIDTH
-		draw_rect(cell_rect(state.selected).grow(-w * 0.5 - 1.0), p.selected_outline, false, w)
+		draw_style_box(_ring_box, cell_rect(state.selected).grow(-2.0))
 	_draw_digits()
+
+
+## Tint cell `i`; a corner cell gets the board's rounded corner.
+func _fill_cell(i: int, color: Color) -> void:
+	var r: Rect2 = cell_rect(i)
+	var row: int = SudokuGrid.row_of(i)
+	var col: int = SudokuGrid.col_of(i)
+	if (row == 0 or row == 8) and (col == 0 or col == 8):
+		var sb: StyleBoxFlat = _corner_boxes[(2 if row == 8 else 0) + (1 if col == 8 else 0)]
+		sb.bg_color = color
+		draw_style_box(sb, r)
+	else:
+		draw_rect(r, color)
 
 
 func _draw_lines(pal: Palette) -> void:
@@ -320,8 +362,8 @@ func _draw_lines(pal: Palette) -> void:
 		var p: float = k * s
 		draw_line(Vector2(p, 0), Vector2(p, n), pal.line_thick, w)
 		draw_line(Vector2(0, p), Vector2(n, p), pal.line_thick, w)
-	# Outer border drawn inside the board so it isn't clipped.
-	draw_rect(Rect2(w * 0.5, w * 0.5, n - w, n - w), pal.line_thick, false, w)
+	# Outer border drawn inside the board (so it isn't clipped), rounded.
+	draw_style_box(_border_box, Rect2(Vector2.ZERO, Vector2(n, n)))
 
 
 func _draw_digits() -> void:

@@ -431,14 +431,14 @@ func _test_palettes(t: TestRunner) -> void:
 		for pair: Array in [["text", "background"], ["text_muted", "background"], ["text", "panel_bg"],
 				["text_muted", "panel_bg"], ["text", "button_bg"], ["text_on_active", "button_bg_active"],
 				["accent", "background"], ["solved", "background"], ["solved", "panel_bg"],
-				["text_penalty", "background"], ["text", "row_alt"], ["text", "row_highlight"],
-				["pad_digit", "button_bg"], ["pad_count", "button_bg"], ["text", "pause_bg"]]:
+				["text_penalty", "background"], ["text", "row_alt"],
+				["pad_digit", "button_bg"], ["pad_cue", "button_bg"], ["text", "pause_bg"]]:
 			var r: float = contrast(p.get(pair[0]), p.get(pair[1]))
 			if r < 4.5:
 				text_low.append("%s/%s %.2f" % [pair[0], pair[1], r])
 		t.check("palette %s: HUD and secondary text >= 4.5:1" % label, text_low.is_empty(), str(text_low))
-		t.check("palette %s: pad count on the active button >= 4:1" % label,
-			contrast(p.pad_count_active, p.button_bg_active) >= 4.0)
+		t.check("palette %s: pad cue on the active button >= 4:1" % label,
+			contrast(p.pad_cue_active, p.button_bg_active) >= 4.0)
 		t.check("palette %s: selection outline visible (>= 3:1) on the board and background" % label,
 			contrast(p.selected_outline, p.board_bg) >= 3.0 and contrast(p.selected_outline, p.background) >= 3.0)
 	t.check("palette: dark really is dark", Palette.dark().background.get_luminance() < 0.1
@@ -790,8 +790,9 @@ func _test_leaderboard_keys(t: TestRunner) -> void:
 	t.check("lb keys: Up -> previous tab, wrapping", screen.difficulty == 4)
 	_tap_shift(KEY_TAB)
 	t.check("lb keys: Shift+Tab -> previous tab", screen.difficulty == 3)
-	t.check("lb keys: the selected tab has the active look", (screen.tab_buttons[3].get_theme_stylebox(&"normal")
-		as StyleBoxFlat).bg_color == UiTheme.palette.button_bg_active)
+	t.check("lb keys: the selected tab is filled with its difficulty accent",
+		(screen.tab_buttons[3].get_theme_stylebox(&"normal") as StyleBoxFlat).bg_color
+		== UiTheme.palette.difficulty_accent(3))
 	U.tap_key(KEY_3)
 	t.check("lb keys: 3 -> Hard", screen.difficulty == 2)
 	U.tap_key(KEY_5)

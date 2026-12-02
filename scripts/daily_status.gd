@@ -68,7 +68,8 @@ static func earlier_open(store: SaveStore, board: Leaderboard, today: String, li
 	return out
 
 
-## "In progress — 05:42" / "Solved — 05:42" / "Not started".
+## "In progress — 05:42" / "Solved — 05:42" / "Not started" (one line, for
+## lists).
 func status_text() -> String:
 	match state:
 		State.IN_PROGRESS:
@@ -78,17 +79,42 @@ func status_text() -> String:
 	return "Not started"
 
 
-## The line under status_text(). `touch`: say "Tap" rather than "Click".
-func detail_text(touch: bool = false) -> String:
-	var verb: String = "Tap" if touch else "Click"
+## The status alone: "In progress" / "Solved" / "Not started" (the title
+## card shows the time on its own line, time_text()).
+func state_text() -> String:
+	match state:
+		State.IN_PROGRESS:
+			return "In progress"
+		State.SOLVED:
+			return "Solved"
+	return "Not started"
+
+
+## The score time so far ("05:42"), or "" when not started.
+func time_text() -> String:
+	return "" if state == State.NOT_STARTED else TimeFormat.format_time(score_s)
+
+
+## The line under the time: "+1:30 penalties" (in progress with penalties),
+## "Result not saved" or "Rank #2 all-time" (solved); otherwise "".
+func detail_text() -> String:
 	match state:
 		State.IN_PROGRESS:
 			if penalty_s > 0:
-				return "%s played + %s penalties" % [TimeFormat.format_time(elapsed_s),
-					TimeFormat.format_time(penalty_s, true)]
-			return verb + " to resume"
+				return "+%s penalties" % TimeFormat.format_time(penalty_s, true)
 		State.SOLVED:
 			if not submitted:
-				return "Result not saved · %s to save" % verb.to_lower()
+				return "Result not saved"
 			return "Rank #%d all-time" % rank if rank > 0 else "On the leaderboard"
-	return verb + " to start"
+	return ""
+
+
+## What a click on the card does: "Start" / "Resume" / "Save result" /
+## "View".
+func action_text() -> String:
+	match state:
+		State.IN_PROGRESS:
+			return "Resume"
+		State.SOLVED:
+			return "View" if submitted else "Save result"
+	return "Start"

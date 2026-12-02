@@ -244,6 +244,20 @@ func streak(difficulty: int, today: String) -> Streak:
 	return out
 
 
+## What `entry` would show once added, without changing the board: its
+## all-time rank on its difficulty ("rank"), the best score there with it
+## ("best_s"), whether it is that best ("new_best") and the current streak
+## with it as of `today` ("streak"). An entry for a daily already on the
+## board previews that stored one (add() refuses a second).
+func preview(entry: Entry, today: String) -> Dictionary:
+	var tmp := Leaderboard.new("")
+	tmp.entries = entries.duplicate()
+	var stored: Entry = tmp.add(entry)
+	var best: Entry = tmp.top(entry.difficulty, "", 1)[0]
+	return {"rank": tmp.rank_of(stored, true), "best_s": best.score_s, "new_best": best == stored,
+		"streak": tmp.streak(entry.difficulty, today).current}
+
+
 ## The ordering: score, then mistakes, then earlier finish, then name.
 static func ranks_before(a: Entry, b: Entry) -> bool:
 	if a.score_s != b.score_s:
