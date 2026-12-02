@@ -101,10 +101,12 @@ var difficulty_grandmaster: Color
 var backdrop_glow: Color
 var backdrop_line: Color
 ## The logo mark (LogoMark, the app icon drawn in code): the rounded plate,
-## the grid's face, its three tinted boxes and its lines.
+## the grid's face, its three tinted boxes, its thin cell lines and its box
+## lines.
 var logo_plate: Color
 var logo_face: Color
 var logo_tint: Color
+var logo_line_thin: Color
 var logo_line: Color
 
 ## True for dark() (Main compares it with the wanted theme before swapping).
@@ -187,6 +189,7 @@ static func light() -> Palette:
 	p.logo_plate = Color("#2563eb")
 	p.logo_face = Color("#ffffff")
 	p.logo_tint = Color("#bfd4fb")
+	p.logo_line_thin = Color("#8fa8d8")
 	p.logo_line = Color("#1e3a8a")
 	return p
 
@@ -257,5 +260,6 @@ static func dark() -> Palette:
 	p.logo_plate = Color("#2f66d6")
 	p.logo_face = Color("#eef2fa")
 	p.logo_tint = Color("#b3c9f3")
+	p.logo_line_thin = Color("#86a0d2")
 	p.logo_line = Color("#1e3a8a")
 	return p

@@ -1,10 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <rect x="0" y="0" width="512" height="512" rx="96" fill="#2563eb"/>
   <rect x="96" y="96" width="320" height="320" rx="20" fill="#ffffff"/>
-  <rect x="96" y="96" width="106.67" height="106.67" fill="#bfd4fb"/>
+  <path d="M96,116 A20,20 0 0 1 116,96 L202.67,96 L202.67,202.67 L96,202.67 Z" fill="#bfd4fb"/>
   <rect x="309.33" y="202.67" width="106.67" height="106.67" fill="#bfd4fb"/>
   <rect x="202.67" y="309.33" width="106.67" height="106.67" fill="#bfd4fb"/>
-  <g stroke="#1e3a8a" stroke-width="14" fill="none">
+  <g stroke="#8fa8d8" stroke-width="3" fill="none">
+    <line x1="131.56" y1="96" x2="131.56" y2="416"/>
+    <line x1="167.11" y1="96" x2="167.11" y2="416"/>
+    <line x1="238.22" y1="96" x2="238.22" y2="416"/>
+    <line x1="273.78" y1="96" x2="273.78" y2="416"/>
+    <line x1="344.89" y1="96" x2="344.89" y2="416"/>
+    <line x1="380.44" y1="96" x2="380.44" y2="416"/>
+    <line x1="96" y1="131.56" x2="416" y2="131.56"/>
+    <line x1="96" y1="167.11" x2="416" y2="167.11"/>
+    <line x1="96" y1="238.22" x2="416" y2="238.22"/>
+    <line x1="96" y1="273.78" x2="416" y2="273.78"/>
+    <line x1="96" y1="344.89" x2="416" y2="344.89"/>
+    <line x1="96" y1="380.44" x2="416" y2="380.44"/>
+  </g>
+  <g stroke="#1e3a8a" stroke-width="10" fill="none">
     <line x1="202.67" y1="96" x2="202.67" y2="416"/>
     <line x1="309.33" y1="96" x2="309.33" y2="416"/>
     <line x1="96" y1="202.67" x2="416" y2="202.67"/>
