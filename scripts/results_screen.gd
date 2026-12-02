@@ -302,3 +302,9 @@ func submit() -> void:
 	_sent = true
 	save_button.disabled = true
 	submitted.emit()
+
+## Main draws one shared Backdrop behind every screen (Stage 10): it hides
+## this screen's own opaque base colour (kept, and still themed, for the
+## screen used on its own).
+func show_own_background(on: bool) -> void:
+	_background.visible = on

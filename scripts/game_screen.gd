@@ -67,6 +67,21 @@ extends Control
 ## Phones: go_back() is the Android back button (Main routes it): the Back
 ## flow, or Stay while the Back dialog is open. Going to the background
 ## (NOTIFICATION_APPLICATION_PAUSED) or losing focus pauses and saves at once.
+##
+## Feel (Stage 10; PLAY only, never touches the game or its clock): sounds
+## and haptics through Feedback, from the game's own signals: a placed
+## correct digit (a soft pluck, a light pulse), a penalised mistake (a low
+## tone, a stronger pulse; re-entering a known wrong digit gets the tone
+## only), a hint (a chime), erase and undo (a soft blip), and the solve
+## (fanfare and a pulse pattern). A pad press that makes no move (a
+## highlight toggle) plays the plain tap. After a live solve the wave leads
+## into the Solved panel with a confetti burst over the board (SolveBurst)
+## and the time counting up (SolvedPanel.count_up(); the HUD fades to
+## HUD_DIM_ALPHA meanwhile, so its elapsed time doesn't argue with the
+## counting total; restored when the count ends or on any rebind); any key or click
+## finishes both at once (the input still acts). Settings: the pause cover's
+## Settings button asks Main (settings_requested); set_covered() hides the
+## cover's content while the panel is over it.
 
 ## Leave for the title (after the confirmation while timing; see "Back").
 signal back_requested
@@ -74,6 +89,8 @@ signal back_requested
 signal continue_requested
 ## Persist the bound game now (PLAY only). See "Saving" above.
 signal save_requested
+## The pause cover's Settings button (Main opens the Settings panel).
+signal settings_requested
 
 enum Mode { PLAY, REVIEW }
 
@@ -81,6 +98,8 @@ enum Mode { PLAY, REVIEW }
 ## much smaller than the name.
 const TITLE_CHIP_GAP: int = 10
 const TITLE_DATE_SMALLER: int = 4
+## The HUD's opacity while the Solved panel's time counts up.
+const HUD_DIM_ALPHA: float = 0.35
 ## A periodic save every this many seconds of play.
 const CHECKPOINT_SECONDS: int = 2
 
@@ -124,6 +143,19 @@ var title_pips: DifficultyPips
 var title_date: Label
 ## Difficulty of the bound game (the chip's accent), or -1.
 var _title_difficulty: int = -1
+## Confetti over the board after a live solve.
+var burst: SolveBurst
+## The bound game was solved while shown (the next Solved panel gets the
+## burst and the count-up; a re-opened solved game doesn't).
+var _live_solve: bool = false
+## Feel bookkeeping: the history size after the last move seen, whether
+## this intent already made its sound (mistake / hint), and a count of moves
+## (a pad press that adds none plays the tap).
+var _feel_history: int = 0
+var _feel_handled: bool = false
+var _feel_moves: int = 0
+## The Settings panel is over this screen (the cover's content hides).
+var _covered: bool = false
 
 @onready var background: ColorRect = %Background
 @onready var board: BoardView = %Board
@@ -152,7 +184,9 @@ var _title_difficulty: int = -1
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
-	for b: Button in [hint_button, erase_button, undo_button, pause_button, back_button]:
+	for b: Button in [hint_button, erase_button, undo_button]:
+		UiTheme.wire_button(b, false)  # their moves make their own sounds
+	for b: Button in [pause_button, back_button]:
 		UiTheme.wire_button(b)
 	_build_title_chip()
 	pause_overlay.visible = false
@@ -164,7 +198,9 @@ func _ready() -> void:
 	undo_button.pressed.connect(_on_undo_pressed)
 	pause_button.pressed.connect(_on_pause_pressed)
 	pause_overlay.resume_requested.connect(_on_resume_pressed)
+	pause_overlay.settings_requested.connect(settings_requested.emit)
 	solved_panel.continue_requested.connect(_on_continue_pressed)
+	solved_panel.count_finished.connect(_restore_hud)
 	back_button.pressed.connect(request_back)
 	solved_scrim = Control.new()
 	solved_scrim.name = "SolvedScrim"
@@ -175,6 +211,11 @@ func _ready() -> void:
 	board_area.add_child(solved_scrim)
 	board_area.move_child(solved_scrim, solved_panel.get_parent().get_index())
 	solved_panel.visibility_changed.connect(func() -> void: solved_scrim.visible = solved_panel.visible)
+	burst = SolveBurst.new()
+	burst.name = "SolveBurst"
+	burst.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	board_area.add_child(burst)
+	board_area.move_child(burst, solved_panel.get_parent().get_index())  # over the veil, under the panel
 	time_label.add_theme_font_override(&"font", UiTheme.display_numeric_font())
 	penalty_label.add_theme_font_override(&"font", UiTheme.numeric_font())
 	review_label.add_theme_font_override(&"font", UiTheme.display_numeric_font())
@@ -182,7 +223,7 @@ func _ready() -> void:
 	confirm.name = "BackConfirm"
 	add_child(confirm)
 	# Only the plain cover shows around the Back dialog (no clipped "Paused").
-	confirm.visibility_changed.connect(func() -> void: pause_overlay.set_content_shown(not confirm.visible))
+	confirm.visibility_changed.connect(_show_cover_content)
 	confirm.cancelled.connect(_on_confirm_stay)
 	confirm.confirmed.connect(_on_confirm_leave)
 	UiTheme.notifier.palette_changed.connect(_apply_theme)
@@ -233,6 +274,34 @@ func _apply_theme() -> void:
 	mistakes_label.add_theme_color_override(&"font_color", p.text_muted)
 	hints_label.add_theme_color_override(&"font_color", p.text_muted)
 	solved_scrim.queue_redraw()
+
+
+## The pause cover shows its title and buttons unless a dialog is over it
+## (the Back dialog or the Settings panel).
+func _show_cover_content() -> void:
+	pause_overlay.set_content_shown(not confirm.visible and not _covered)
+
+
+## The Settings panel is (or no longer is) over this screen (Main).
+func set_covered(covered: bool) -> void:
+	_covered = covered
+	_show_cover_content()
+
+
+## Pause a game being timed (PLAY, not complete) so a panel can cover it.
+## Returns whether this call paused it (the caller resumes it afterwards).
+func pause_for_panel() -> bool:
+	if state == null or mode != Mode.PLAY or state.is_complete() or state.paused:
+		return false
+	state.set_paused(true)  # hides the board, stops the clock, saves
+	return state.paused
+
+
+## Resume a game pause_for_panel() paused, now the panel is gone (no-op if
+## it is no longer the bound, paused, playable game).
+func resume_from_panel() -> void:
+	if state != null and mode == Mode.PLAY and state.paused and not state.is_complete():
+		state.set_paused(false)
 
 
 ## The veil behind the Solved panel (the shared scrim helper, in the
@@ -292,6 +361,11 @@ func _relayout() -> void:
 		hud.get_combined_minimum_size(), actions.visible, hud_large)
 	if g.large_timer:
 		time_label.add_theme_font_size_override(&"font_size", layout.font(UiTheme.PORTRAIT_TIME_FONT_SIZE_LARGE))
+	# A long chip ("Grandmaster · 23 Nov 2026") drops its date rather than
+	# run under the Pause button.
+	title_date.visible = title_date.text != ""
+	if title_chip.get_combined_minimum_size().x > g.title.size.x + 0.5:
+		title_date.visible = false
 	_align_penalty_baseline()
 	placed = g
 	_place(frame, g.frame)
@@ -350,6 +424,8 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 			if sig.is_connected(pair[1]):
 				sig.disconnect(pair[1])
 	_end_celebration()
+	_restore_hud()
+	_live_solve = false
 	state = game
 	_saved_clean = false
 	mode = p_mode if game != null else Mode.PLAY
@@ -368,6 +444,8 @@ func bind(game: GameState, p_mode: Mode = Mode.PLAY, start_paused: bool = false)
 	for pair: Array in _connections():
 		var sig: Signal = pair[0]
 		sig.connect(pair[1])
+	_feel_history = game.history.size()
+	_feel_handled = false
 	var p: Puzzle = game.puzzle
 	_set_title(p.display_difficulty(), "" if p.date == "" else Daily.medium_date(p.date))
 	_checkpoint = _checkpoint_index()
@@ -397,6 +475,9 @@ func _connections() -> Array[Array]:
 		[state.move_made, _request_save],
 		[state.paused_changed, _on_paused_changed],
 		[state.timing_will_change, _close_interval],
+		[state.mistake_made, _feel_mistake],
+		[state.hinted, _feel_hint],
+		[state.move_made, _feel_move],
 	]
 
 
@@ -509,10 +590,55 @@ func _on_cell_clicked(cell: int) -> void:
 func _on_digit_pressed(d: int) -> void:
 	if state == null:
 		return
+	var moves: int = _feel_moves
 	if mode == Mode.REVIEW:
 		state.toggle_highlight(d)
 	else:
 		state.press_digit(d)
+	if _feel_moves == moves:
+		Feedback.cue_tap()  # a highlight toggle: no move, no move sound
+
+
+# --- Feel (sounds, haptics; PLAY only) ------------------------------------------
+
+func _feel_mistake(_cell: int) -> void:
+	if mode != Mode.PLAY:
+		return
+	_feel_handled = true
+	Feedback.cue_sound(Synth.Sound.MISTAKE)
+	Feedback.cue_haptic(Feedback.Haptic.MISTAKE)
+
+
+func _feel_hint(_cell: int) -> void:
+	if mode != Mode.PLAY:
+		return
+	_feel_handled = true
+	Feedback.cue_sound(Synth.Sound.HINT)
+	Feedback.cue_haptic(Feedback.Haptic.PLACE)
+
+
+## move_made: the sound of the move, unless this intent already made one
+## (mistake, hint) or completed the puzzle (the fanfare plays).
+func _feel_move() -> void:
+	var handled: bool = _feel_handled
+	_feel_handled = false
+	var n: int = state.history.size()
+	var grew: bool = n > _feel_history
+	_feel_history = n
+	_feel_moves += 1
+	if mode != Mode.PLAY or handled or state.is_complete():
+		return
+	if not grew:
+		Feedback.cue_sound(Synth.Sound.ERASE)  # undo
+		return
+	var m: GameState.Move = state.history[n - 1]
+	if m.after == 0:
+		Feedback.cue_sound(Synth.Sound.ERASE)
+	elif state.is_wrong(m.cell):
+		Feedback.cue_sound(Synth.Sound.MISTAKE)  # a known wrong digit again: no new penalty
+	else:
+		Feedback.cue_sound(Synth.Sound.PLACE, Synth.place_pitch(m.after))
+		Feedback.cue_haptic(Feedback.Haptic.PLACE)
 
 
 func _on_hint_pressed() -> void:
@@ -766,6 +892,9 @@ func _on_completed() -> void:
 	if mode != Mode.PLAY:
 		return
 	_end_celebration()
+	_live_solve = true
+	Feedback.cue_sound(Synth.Sound.FANFARE)
+	Feedback.cue_haptic(Feedback.Haptic.SOLVE)
 	_celebration = create_tween()
 	_celebration.tween_property(board, ^"celebration", 1.0, UiTheme.CELEBRATION_SECONDS).from(0.0)
 	_celebration.tween_callback(finish_celebration)
@@ -788,8 +917,57 @@ func _end_celebration() -> void:
 		_celebration.kill()
 	_celebration = null
 	board.celebration = BoardView.NO_CELEBRATION
+	finish_solve_moment()
 
 
 func _show_solved_panel() -> void:
 	solved_panel.show_result(state)
 	solved_panel.visible = true
+	if _live_solve:
+		# The live solve's moment: confetti and the time counting up.
+		_live_solve = false
+		var p: Palette = UiTheme.palette
+		var colors: Array[Color] = [p.difficulty_accent(state.puzzle.difficulty), p.accent]
+		for d in Daily.DIFFICULTIES.size():
+			colors.append(p.difficulty_accent(d))
+		burst.start(state.puzzle.seed_value, colors)
+		solved_panel.count_up()
+		if solved_panel.is_counting():
+			# The HUD's time (elapsed only) would disagree with the
+			# counting total beside it: faded until the count is done.
+			hud.modulate.a = HUD_DIM_ALPHA
+
+
+## The HUD at full strength again (the count-up ended, or a rebind).
+func _restore_hud() -> void:
+	hud.modulate.a = 1.0
+
+
+## True while the burst or the count-up is running.
+func is_solve_moment_running() -> bool:
+	return burst.is_running() or solved_panel.is_counting()
+
+
+## End the burst and the count-up now (the final time shows).
+func finish_solve_moment() -> void:
+	if burst != null:
+		burst.finish()
+	if solved_panel != null and solved_panel.is_counting():
+		solved_panel.finish_count_up()
+
+
+## Any key or click finishes the solve moment's burst and count-up (the
+## input itself still acts).
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not is_solve_moment_running():
+		return
+	var press: bool = event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton
+			or event is InputEventScreenTouch)
+	if press:
+		finish_solve_moment()
+
+## Main draws one shared Backdrop behind every screen (Stage 10): it hides
+## this screen's own opaque base colour (kept, and still themed, for the
+## screen used on its own).
+func show_own_background(on: bool) -> void:
+	background.visible = on

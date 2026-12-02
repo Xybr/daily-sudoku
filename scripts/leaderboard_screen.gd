@@ -559,3 +559,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
+
+## Main draws one shared Backdrop behind every screen (Stage 10): it hides
+## this screen's own opaque base colour (kept, and still themed, for the
+## screen used on its own).
+func show_own_background(on: bool) -> void:
+	_background.visible = on

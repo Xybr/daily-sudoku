@@ -29,13 +29,25 @@ extends Control
 ##   re-reads today's date whenever it is shown, before acting on a card, and
 ##   every DAY_CHECK_SECONDS while it is up.
 ##
-## - Settings (player name) live in their own file and are loaded first,
-##   before any screen exists, so a corrupt save can't reset them.
-## - Light / dark theme follows the OS (DisplayServer.is_dark_mode(); light
-##   where the OS has no dark mode). It is read before any screen exists, so
-##   the first frame is already right, and again whenever the OS reports a
-##   theme change and when the app returns to the foreground. There is no
-##   in-game toggle.
+## - Settings (player name, sound, vibration, theme) live in their own file
+##   and are loaded first, before any screen exists, so a corrupt save can't
+##   reset them. An older settings file is migrated and written back once.
+## - Light / dark theme: the Theme setting, System by default, follows the
+##   OS (DisplayServer.is_dark_mode(); light where the OS has no dark mode).
+##   It is read before any screen exists, so the first frame is already
+##   right, and again whenever the OS reports a theme change and when the
+##   app returns to the foreground; Light / Dark fix it.
+## - Settings panel (Stage 10): the title's gear (or S) and the game's pause
+##   cover open it. Opening it in a game first pauses a game being timed (the
+##   board is hidden and the clock stops; closing resumes only a game it
+##   paused), and opening it from the title cancels a puzzle being prepared,
+##   so a game can never start under it. Each change applies at once
+##   (Feedback, theme) and is saved. Done, Esc, the back button and a click
+##   outside close it; while open it takes every key.
+## - Feel (Stage 10): a Feedback node (sounds, haptics) made before the
+##   screens; screen changes fade the new screen in (TRANSITION_SECONDS;
+##   any key or click finishes the fade at once; visibility, and so
+##   current_screen(), switches immediately).
 ##
 ## - Phones (PLAN.md "Phones"): the window's shape picks the layout
 ##   (ScreenLayout: landscape when width >= height, else portrait). Main
@@ -49,7 +61,8 @@ extends Control
 ## Test seams (set before the node enters the tree): save_path,
 ## leaderboard_path, settings_path, today_fn, now_fn, generate_fn, touch_fn, key_hints_fn,
 ## settle_layout,
-## safe_area_fn, quit_fn.
+## safe_area_fn, quit_fn, dark_mode_fn; after: feedback's mobile_fn,
+## vibrate_fn and now_fn.
 
 const TitleScene: PackedScene = preload("res://scenes/title.tscn")
 const GameScene: PackedScene = preload("res://scenes/game.tscn")
@@ -103,6 +116,12 @@ var title_screen: TitleScreen
 var game_screen: GameScreen
 var results_screen: ResultsScreen
 var leaderboard_screen: LeaderboardScreen
+## Sounds and haptics (Stage 10).
+var feedback: Feedback
+## Sound, Vibration and Theme (above every screen).
+var settings_panel: SettingsPanel
+## The background (base colour, glow, grid) behind every screen.
+var backdrop: Backdrop
 ## The date the title shows.
 var today: String = ""
 
@@ -116,16 +135,26 @@ var _day_check: float = 0.0
 var _updating_layout: bool = false
 ## Tab the leaderboard opens on from the title.
 var _board_difficulty: int = Daily.Difficulty.EASY
+## The screen fade-in running (see _show()).
+var _transition: Tween
+## The Settings panel paused the game (closing it resumes the game).
+var _settings_paused_game: bool = false
 
 
 func _ready() -> void:
-	# Theme and settings first: the screens' _ready already draws in the OS
-	# theme.
+	# Settings and theme first: the screens' _ready already draws in the
+	# chosen theme.
+	settings = Settings.new(settings_path)
+	settings.load_file()
+	if settings.load_status == JsonFile.Status.MIGRATED:
+		settings.save_file()  # upgraded once (the original is kept as .v1.bak)
 	apply_system_theme()
 	if DisplayServer.is_dark_mode_supported():
 		DisplayServer.set_system_theme_change_callback(apply_system_theme)
-	settings = Settings.new(settings_path)
-	settings.load_file()
+	feedback = Feedback.new()
+	feedback.name = "Feedback"
+	add_child(feedback)
+	_apply_feedback_settings()
 	var window: Window = get_window()
 	if window != null and window == get_tree().root and not OS.has_feature("mobile"):
 		window.min_size = MIN_WINDOW_SIZE
@@ -151,9 +180,23 @@ func _ready() -> void:
 	results_screen = ResultsScene.instantiate()
 	leaderboard_screen = LeaderboardScene.instantiate()
 	_screens = [title_screen, game_screen, results_screen, leaderboard_screen]
+	# One backdrop behind every screen (it doesn't blink on a screen change;
+	# the game screen gets the glow without the grid).
+	backdrop = Backdrop.new()
+	backdrop.name = "Backdrop"
+	backdrop.draw_base = true
+	add_child(backdrop)
 	for screen in _screens:
 		screen.visible = false
 		add_child(screen)
+		screen.show_own_background(false)
+	settings_panel = SettingsPanel.new()
+	settings_panel.name = "SettingsPanel"
+	add_child(settings_panel)  # above every screen
+	settings_panel.changed.connect(_on_settings_changed)
+	settings_panel.closed.connect(_on_settings_closed)
+	title_screen.settings_requested.connect(open_settings)
+	game_screen.settings_requested.connect(open_settings)
 	title_screen.card_pressed.connect(_on_card_pressed)
 	title_screen.leaderboard_pressed.connect(_on_title_leaderboard)
 	title_screen.cancel_requested.connect(cancel_generation)
@@ -199,12 +242,62 @@ func _exit_tree() -> void:
 
 # --- Settings --------------------------------------------------------------------
 
-## Match the palette to the OS light / dark mode (dark_mode_fn). Every
-## screen re-themes when it changes; nothing happens when it already matches.
+## Match the palette to the Theme setting: the OS light / dark mode
+## (dark_mode_fn) for System, else Light or Dark. Every screen re-themes
+## when it changes; nothing happens when it already matches.
 func apply_system_theme() -> void:
-	var dark: bool = dark_mode_fn.call()
+	var dark: bool
+	if settings != null and settings.theme != Settings.ThemeMode.SYSTEM:
+		dark = settings.theme == Settings.ThemeMode.DARK
+	else:
+		dark = dark_mode_fn.call()
 	if UiTheme.palette.is_dark != dark:
 		UiTheme.set_palette(Palette.dark() if dark else Palette.light())
+
+
+func _apply_feedback_settings() -> void:
+	feedback.sound_enabled = settings.sound
+	feedback.vibration_enabled = settings.vibration
+
+
+## Open the Settings panel over the current screen (see the class docs).
+func open_settings() -> void:
+	if settings_panel.is_open():
+		return
+	finish_transition()
+	_settings_paused_game = false
+	var screen: Control = current_screen()
+	if screen == title_screen:
+		cancel_generation()  # a puzzle must not open under the panel
+	elif screen == game_screen:
+		_settings_paused_game = game_screen.pause_for_panel()
+		game_screen.set_covered(true)
+	settings_panel.open(settings.sound, settings.vibration, settings.theme, feedback.can_vibrate_here())
+
+
+func _on_settings_changed() -> void:
+	settings.sound = settings_panel.sound
+	settings.vibration = settings_panel.vibration
+	settings.theme = settings_panel.theme_mode
+	_apply_feedback_settings()
+	apply_system_theme()
+	settings.save_file()  # a read-only file refuses quietly; a failed write warns
+
+
+func _on_settings_closed() -> void:
+	game_screen.set_covered(false)
+	if _settings_paused_game and current_screen() == game_screen:
+		game_screen.resume_from_panel()
+	_settings_paused_game = false
+
+
+## Any key or click finishes a screen fade-in (the input still acts). (The
+## Settings panel takes its keys in its own _input, which runs before this
+## one and every screen's.)
+func _input(event: InputEvent) -> void:
+	if is_transitioning() and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton
+			or event is InputEventScreenTouch):
+		finish_transition()
 
 
 static func _system_dark_mode() -> bool:
@@ -235,6 +328,7 @@ func update_layout() -> void:
 		game_screen.apply_layout(layout)
 		results_screen.apply_layout(layout)
 		leaderboard_screen.apply_layout(layout)
+		settings_panel.apply_layout(layout)
 	_updating_layout = false
 
 
@@ -251,6 +345,9 @@ func _on_size_changed() -> void:
 ## flow; results: Later; leaderboard: the title; title: cancel a puzzle being
 ## prepared, else quit.
 func go_back() -> void:
+	if settings_panel.is_open():
+		settings_panel.close()
+		return
 	var screen: Control = current_screen()
 	if screen == title_screen:
 		if not title_screen.go_back():
@@ -274,9 +371,53 @@ func current_screen() -> Control:
 	return null
 
 
+## Make `screen` the visible one. A different screen than before fades in
+## over UiTheme.TRANSITION_SECONDS (real time; never blocks input, and any
+## key or click finishes it).
 func _show(screen: Control) -> void:
+	var before: Control = current_screen()
 	for s in _screens:
 		s.visible = s == screen
+	if screen != before and before != null:
+		_start_transition(screen)
+	elif not is_transitioning():
+		backdrop.pattern_alpha = _pattern_for(screen)
+
+
+## The backdrop's grid: on everywhere but the game screen.
+func _pattern_for(screen: Control) -> float:
+	return 0.0 if screen == game_screen else 1.0
+
+
+func _start_transition(screen: Control) -> void:
+	var grid_from: float = backdrop.pattern_alpha
+	finish_transition()
+	backdrop.pattern_alpha = grid_from
+	var seconds: float = UiTheme.motion(UiTheme.TRANSITION_SECONDS)
+	if seconds <= 0.0 or not is_inside_tree():
+		backdrop.pattern_alpha = _pattern_for(screen)
+		return
+	screen.modulate.a = 0.0
+	_transition = create_tween()
+	_transition.set_parallel(true)
+	_transition.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_transition.tween_property(screen, ^"modulate:a", 1.0, seconds)
+	_transition.tween_property(backdrop, ^"pattern_alpha", _pattern_for(screen), seconds)
+
+
+func is_transitioning() -> bool:
+	return _transition != null and _transition.is_valid() and _transition.is_running()
+
+
+## End a screen fade-in now (every screen fully shown).
+func finish_transition() -> void:
+	if _transition != null and _transition.is_valid():
+		_transition.kill()
+	_transition = null
+	for s in _screens:
+		s.modulate.a = 1.0
+	if backdrop != null:
+		backdrop.pattern_alpha = _pattern_for(current_screen())
 
 
 func show_title() -> void:

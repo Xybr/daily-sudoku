@@ -95,7 +95,19 @@ var difficulty_hard: Color
 var difficulty_expert: Color
 var difficulty_grandmaster: Color
 
-## True for dark() (the theme toggle labels read it).
+# Stage 10 identity.
+## The backdrop (Backdrop): a soft glow at the top of the screen fading into
+## the background, and the faint grid pattern drawn on it.
+var backdrop_glow: Color
+var backdrop_line: Color
+## The logo mark (LogoMark, the app icon drawn in code): the rounded plate,
+## the grid's face, its three tinted boxes and its lines.
+var logo_plate: Color
+var logo_face: Color
+var logo_tint: Color
+var logo_line: Color
+
+## True for dark() (Main compares it with the wanted theme before swapping).
 var is_dark: bool = false
 
 
@@ -170,6 +182,12 @@ static func light() -> Palette:
 	p.difficulty_hard = Color("#a44a06")
 	p.difficulty_expert = Color("#c0264f")
 	p.difficulty_grandmaster = Color("#7539d6")
+	p.backdrop_glow = Color("#dfe7f7")
+	p.backdrop_line = Color(0.15, 0.39, 0.92, 0.07)
+	p.logo_plate = Color("#2563eb")
+	p.logo_face = Color("#ffffff")
+	p.logo_tint = Color("#bfd4fb")
+	p.logo_line = Color("#1e3a8a")
 	return p
 
 
@@ -234,4 +252,10 @@ static func dark() -> Palette:
 	p.difficulty_hard = Color("#f5a54a")
 	p.difficulty_expert = Color("#ff8aa8")
 	p.difficulty_grandmaster = Color("#b79cff")
+	p.backdrop_glow = Color("#1b2333")
+	p.backdrop_line = Color(0.55, 0.72, 1.0, 0.06)
+	p.logo_plate = Color("#2f66d6")
+	p.logo_face = Color("#eef2fa")
+	p.logo_tint = Color("#b3c9f3")
+	p.logo_line = Color("#1e3a8a")
 	return p

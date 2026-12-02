@@ -34,16 +34,26 @@ extends Control
 ## to the bottom edge above a hairline in landscape, at the right in
 ## portrait. With key hints (desktop) a small keycap badge in the corner
 ## shows the card's key.
+##
+## Identity (Stage 10): the logo mark (the app icon drawn in code, LogoMark)
+## above "Daily Sudoku" (beside it when the column would not fit the
+## height: a short portrait screen), today's progress as five small badges
+## after the date (ProgressBadges; under it when the line would be too
+## wide), Main's shared Backdrop (top glow and a faint grid) behind it, and a
+## gear button in the safe area's top-right corner that opens the Settings
+## panel (S on a keyboard).
 
 signal card_pressed(date: String, difficulty: int)
 signal leaderboard_pressed
 ## Esc while a puzzle is being prepared.
 signal cancel_requested
+## The gear button or S: Main opens the Settings panel.
+signal settings_requested
 
 const NO_PREPARING: int = -1
 
-const KEYS_TEXT: String = "1-5 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard"
-const PORTRAIT_KEYS_TEXT: String = "1-5 open a puzzle  ·  L leaderboard\narrows or Tab, Enter to choose"
+const KEYS_TEXT: String = "1-5 open a puzzle  ·  arrows or Tab, Enter to choose  ·  L leaderboard  ·  S settings"
+const PORTRAIT_KEYS_TEXT: String = "1-5 open a puzzle  ·  L leaderboard  ·  S settings\narrows or Tab, Enter to choose"
 const BOTTOM_BUTTON_WIDTH: float = 220.0
 # Spacing (landscape / portrait).
 const COLUMN_GAP: int = 18
@@ -94,6 +104,18 @@ const PORTRAIT_CARD_HEIGHT: float = 82.0
 const PORTRAIT_CARD_MAX_WIDTH: float = 560.0
 const PORTRAIT_CARD_HEAD_WIDTH: float = 176.0
 const PORTRAIT_BOTTOM_BUTTON_WIDTH: float = 200.0
+# Identity (Stage 10).
+## The logo mark above the name, and beside it (when the column is short of
+## height), with the gap between them.
+const LOGO_SIZE: float = 72.0
+const LOGO_INLINE_SIZE: float = 48.0
+const HEADER_GAP: int = 10
+const HEADER_INLINE_GAP: int = 14
+## Between the date and the progress badges.
+const DATE_BADGES_GAP: int = 14
+## The gear's distance from the safe area's top-right corner (landscape;
+## portrait uses PORTRAIT_MARGIN).
+const GEAR_INSET: float = 18.0
 
 ## Index = Daily.Difficulty.
 var cards: Array[Button] = []
@@ -131,11 +153,21 @@ var preparing: int = NO_PREPARING
 var layout: ScreenLayout = ScreenLayout.new()
 ## The line listing the keys (hidden on phones: layout.key_hints).
 var keys_label: Label
+## The logo mark over (or beside) the name.
+var logo: LogoMark
+## Today's progress, one badge per difficulty.
+var badges: ProgressBadges
+## The gear (top-right corner): opens Settings.
+var settings_button: IconButton
 
 var _statuses: Array[DailyStatus] = []
 var _earlier: Array[DailyStatus] = []
 var _background: ColorRect
 var _title: Label
+## Logo + name (vertical, or a row when short of height) and date + badges
+## (a row, or stacked when too wide).
+var _header: BoxContainer
+var _date_row: BoxContainer
 var _column: VBoxContainer
 var _cards_row: BoxContainer
 var _earlier_row: BoxContainer
@@ -165,11 +197,35 @@ func _ready() -> void:
 	add_child(column)
 	_column = column
 
+	_header = BoxContainer.new()
+	_header.name = "Header"
+	_header.vertical = true
+	_header.alignment = BoxContainer.ALIGNMENT_CENTER
+	_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_header)
+	logo = LogoMark.new()
+	logo.name = "Logo"
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	logo.set_side(LOGO_SIZE)
+	_header.add_child(logo)
 	_title = _label("Daily Sudoku", UiTheme.SCREEN_TITLE_FONT_SIZE)
 	_title.add_theme_font_override(&"font", UiTheme.display_font())
-	column.add_child(_title)
+	_header.add_child(_title)
+	_date_row = BoxContainer.new()
+	_date_row.name = "DateRow"
+	_date_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_date_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_date_row.add_theme_constant_override(&"separation", DATE_BADGES_GAP)
+	column.add_child(_date_row)
 	date_label = _label("", UiTheme.SUBTITLE_FONT_SIZE)
-	column.add_child(date_label)
+	date_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_date_row.add_child(date_label)
+	badges = ProgressBadges.new()
+	badges.name = "Badges"
+	badges.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	badges.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_date_row.add_child(badges)
 	warning_label = _label("", UiTheme.CARD_DETAIL_FONT_SIZE)
 	warning_label.visible = false
 	column.add_child(warning_label)
@@ -204,6 +260,13 @@ func _ready() -> void:
 
 	keys_label = _label(KEYS_TEXT, UiTheme.CARD_DETAIL_FONT_SIZE)
 	column.add_child(keys_label)
+
+	settings_button = IconButton.new()
+	settings_button.name = "SettingsButton"
+	UiTheme.wire_button(settings_button)
+	settings_button.set_symbol(IconButton.Icon.GEAR, "Settings")
+	settings_button.pressed.connect(settings_requested.emit)
+	add_child(settings_button)
 
 	# Drawn above everything, never takes clicks.
 	_ring = Control.new()
@@ -244,6 +307,11 @@ func _relayout() -> void:
 	_column.offset_right = area.end.x - size.x
 	_column.offset_bottom = area.end.y - size.y
 	_column.add_theme_constant_override(&"separation", PORTRAIT_COLUMN_GAP if portrait else COLUMN_GAP)
+	var gear: float = layout.target(UiTheme.HUD_BUTTON_SIZE.y)
+	var inset: float = PORTRAIT_MARGIN if portrait else GEAR_INSET
+	var safe: Rect2 = layout.content_rect(Rect2(Vector2.ZERO, size))
+	settings_button.size = Vector2(gear, gear)
+	settings_button.position = Vector2(safe.end.x - inset - gear, safe.position.y + inset)
 	var detail_font: int = layout.font(UiTheme.CARD_DETAIL_FONT_SIZE)
 	for l: Label in [warning_label, _earlier_label, keys_label]:
 		l.add_theme_font_size_override(&"font_size", detail_font)
@@ -318,6 +386,30 @@ func _relayout() -> void:
 			else BOTTOM_BUTTON_WIDTH, UiTheme.ACTION_BUTTON_HEIGHT))
 		b.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 	_refresh_cards()
+	_fit_header(area)
+
+
+## The logo above the name and the badges beside the date when they fit;
+## otherwise the badges go under the date (too wide), then the logo beside
+## the name (too tall), so the column always fits `area`.
+func _fit_header(area: Rect2) -> void:
+	_date_row.vertical = false
+	_date_row.add_theme_constant_override(&"separation", DATE_BADGES_GAP)
+	if _date_row.get_combined_minimum_size().x > area.size.x:
+		_date_row.vertical = true
+		_date_row.add_theme_constant_override(&"separation", HEADER_GAP)
+	_header.vertical = true
+	_header.add_theme_constant_override(&"separation", HEADER_GAP)
+	logo.set_side(LOGO_SIZE)
+	if _column.get_combined_minimum_size().y > area.size.y:
+		_header.vertical = false
+		_header.add_theme_constant_override(&"separation", HEADER_INLINE_GAP)
+		logo.set_side(LOGO_INLINE_SIZE)
+
+
+## The logo stands above the name (false: beside it).
+func is_logo_above() -> bool:
+	return _header.vertical
 
 
 func _size_earlier_button(b: Button) -> void:
@@ -442,6 +534,7 @@ func _apply_theme() -> void:
 	_earlier_label.add_theme_color_override(&"font_color", p.text_muted)
 	keys_label.add_theme_color_override(&"font_color", p.text_muted)
 	UiTheme.style_button(leaderboard_button)
+	UiTheme.style_button(settings_button)
 	_ring.queue_redraw()
 	for b in earlier_buttons:
 		UiTheme.style_button(b)
@@ -468,7 +561,11 @@ func show_day(p_today: String, statuses: Array[DailyStatus], earlier: Array[Dail
 		_earlier_row.add_child(b)
 		earlier_buttons.append(b)
 	_earlier_label.visible = not earlier.is_empty()
-	_refresh_cards()
+	var states: Array[int] = []
+	for st: DailyStatus in statuses:
+		states.append(st.state)
+	badges.set_states(states)
+	_relayout()  # the Unfinished rows change the column's height
 
 
 ## The accent dot leading an earlier daily's button (muted while disabled).
@@ -491,6 +588,7 @@ func _earlier_text(s: DailyStatus) -> String:
 func set_warning(text: String) -> void:
 	warning_label.text = text
 	warning_label.visible = text != ""
+	_relayout()
 
 
 ## Mark `difficulty`'s card as preparing (NO_PREPARING clears it).
@@ -754,9 +852,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				reveal_focus()
 		elif key.keycode == KEY_L:
 			leaderboard_pressed.emit()
+		elif key.keycode == KEY_S:
+			settings_requested.emit()
 		elif key.keycode == KEY_ESCAPE and go_back():
 			pass
 		else:
 			handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
+
+## Main draws one shared Backdrop behind every screen (Stage 10): it hides
+## this screen's own opaque base colour (kept, and still themed, for the
+## screen used on its own).
+func show_own_background(on: bool) -> void:
+	_background.visible = on

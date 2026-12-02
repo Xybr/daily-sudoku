@@ -6,8 +6,15 @@ extends PanelContainer
 ## total) and a Continue button. GameScreen dims the board behind it.
 ## Its Continue leads to the results screen (via GameScreen.continue_requested).
 ## Shown only in PLAY mode.
+##
+## After a live solve (Stage 10) the hero time counts up from zero to the
+## score over UiTheme.COUNT_UP_SECONDS (count_up(); visual only, the
+## breakdown shows the real values at once). finish_count_up() jumps to the
+## end (any input does, through GameScreen).
 
 signal continue_requested
+## The count-up ended (by itself or finished early).
+signal count_finished
 
 ## Space between the lines, and extra space above Continue.
 const LINE_GAP: int = 12
@@ -18,6 +25,9 @@ var continue_button: Button
 ## The score time, big (display weight, tabular figures).
 var hero_label: Label
 var _title: Label
+## The score being shown (whole seconds) and the running count-up.
+var _score: int = 0
+var _count: Tween
 
 
 func _ready() -> void:
@@ -72,7 +82,44 @@ func apply_layout(layout: ScreenLayout) -> void:
 	continue_button.add_theme_font_size_override(&"font_size", layout.font(UiTheme.ACTION_FONT_SIZE))
 
 
-## Fill the breakdown from a finished `game`.
+## Fill the breakdown from a finished `game` (the hero shows the score; see
+## count_up()).
 func show_result(game: GameState) -> void:
-	hero_label.text = TimeFormat.format_time(game.score_seconds())
+	finish_count_up()
+	_score = game.score_seconds()
+	hero_label.text = TimeFormat.format_time(_score)
 	breakdown.show_result(game)
+
+
+## Count the hero time up from zero to the score (skipped with reduced
+## motion).
+func count_up() -> void:
+	finish_count_up()
+	var seconds: float = UiTheme.motion(UiTheme.COUNT_UP_SECONDS)
+	if seconds <= 0.0 or _score <= 0 or not is_inside_tree():
+		return
+	_show_count(0.0)
+	_count = create_tween()
+	_count.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_count.tween_method(_show_count, 0.0, float(_score), seconds)
+	_count.tween_callback(finish_count_up)
+
+
+func is_counting() -> bool:
+	return _count != null and _count.is_valid() and _count.is_running()
+
+
+## Stop a count-up and show the final time.
+func finish_count_up() -> void:
+	var was: bool = is_counting()
+	if _count != null and _count.is_valid():
+		_count.kill()
+	_count = null
+	if hero_label != null:
+		hero_label.text = TimeFormat.format_time(_score)
+	if was:
+		count_finished.emit()
+
+
+func _show_count(v: float) -> void:
+	hero_label.text = TimeFormat.format_time(mini(_score, floori(v)))

@@ -39,6 +39,7 @@ const SUITES: PackedStringArray = [
 	"res://tests/test_polish.gd",
 	"res://tests/test_phone.gd",
 	"res://tests/test_visual.gd",
+	"res://tests/test_feel.gd",
 ]
 ## Hard cap on the suites' total run time.
 const WATCHDOG_SECONDS: float = 120.0

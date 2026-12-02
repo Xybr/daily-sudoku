@@ -1,7 +1,7 @@
 class_name IconButton
 extends Button
 ## A Button that shows a drawn symbol instead of text: a "<" chevron (Back),
-## two bars (Pause) or a triangle (Play / Resume). Drawn in code like the rest
+## two bars (Pause), a triangle (Play / Resume) or a gear (Settings). Drawn in code like the rest
 ## of the game, so it needs no font glyphs or image files, and it takes its
 ## colour from the button's own font colours for the current state (so
 ## UiTheme.style_button and the light / dark palettes apply unchanged).
@@ -9,7 +9,7 @@ extends Button
 ## The button's text stays empty; `tooltip_text` and the accessibility name
 ## carry the word ("Back", "Pause", "Resume").
 
-enum Icon { BACK, PAUSE, PLAY }
+enum Icon { BACK, PAUSE, PLAY, GEAR }
 
 ## The symbol to draw. Changing it redraws the button.
 @export var icon_kind: Icon = Icon.BACK:
@@ -54,6 +54,20 @@ func _draw() -> void:
 				Vector2(x0, c.y + s * 0.5),
 				Vector2(x0 + s * 0.88, c.y),
 			]), color)
+		Icon.GEAR:
+			draw_gear(self, c, s * 1.1, color)
+
+
+## A gear `s` across centred on `c` (drawn by `item`): a ring with eight
+## teeth and an open hub. Shared with text buttons that lead with a gear.
+static func draw_gear(item: CanvasItem, c: Vector2, s: float, color: Color) -> void:
+	var w: float = maxf(2.0, s * 0.17)
+	var ring: float = s * 0.3
+	item.draw_arc(c, ring, 0.0, TAU, 32, color, w, true)
+	for k in 8:
+		var a: float = TAU * k / 8.0
+		var d := Vector2(cos(a), sin(a))
+		item.draw_line(c + d * ring, c + d * s * 0.5, color, w * 1.15, true)
 
 
 ## The font colour Button itself would use for its text in this state.

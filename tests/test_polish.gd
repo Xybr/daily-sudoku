@@ -157,7 +157,7 @@ func _test_settings_file(t: TestRunner) -> void:
 	back.load_file()
 	var written: Dictionary = JSON.parse_string(U.read_text(path))
 	t.check("settings: round trip", back.load_status == JsonFile.Status.OK and back.player_name == "Ann"
-		and written.get("version") == 1.0 and not written.has("dark_mode"), JSON.stringify(written))
+		and written.get("version") == 2.0 and not written.has("dark_mode"), JSON.stringify(written))
 	for bad: String in ["{\"version\": 1, \"play", "[]", "{\"version\": 7, \"player_name\": \"Zed\"}"]:
 		U.write_text(path, bad)
 		DirAccess.remove_absolute(path + ".bad")
@@ -165,11 +165,13 @@ func _test_settings_file(t: TestRunner) -> void:
 		t.quietly(c.load_file)
 		t.check("settings: bad file %s -> defaults, kept as .bad" % JSON.stringify(bad.left(10)),
 			c.player_name == "" and U.read_text(path + ".bad") == bad)
-	U.write_text(path, JSON.stringify({"version": 1, "player_name": 5, "x": 1}))
+	U.write_text(path, JSON.stringify({"version": 2, "player_name": 5, "x": 1, "sound": "no", "vibration": 0,
+		"theme": "neon"}))
 	var typed := Settings.new(path)
 	typed.load_file()
 	t.check("settings: mistyped fields fall back to defaults", typed.load_status == JsonFile.Status.OK
-		and typed.player_name == "")
+		and typed.player_name == "" and typed.sound and typed.vibration
+		and typed.theme == Settings.ThemeMode.SYSTEM)
 	U.write_text(path, JSON.stringify({"version": 1, "player_name": "  a very long name here ", "dark_mode": true}))
 	typed.load_file()
 	t.check("settings: the name is cleaned", typed.player_name == "a very long", typed.player_name)

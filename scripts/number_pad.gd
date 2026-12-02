@@ -95,7 +95,7 @@ func _ready() -> void:
 	# the screen background (which would deselect the cell).
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	for d in range(1, 10):
-		var b: Button = UiTheme.make_button("Digit%d" % d)
+		var b: Button = UiTheme.make_button("Digit%d" % d, "", false)  # moves make their own sounds
 		b.pressed.connect(_on_button_pressed.bind(d))
 		add_child(b)
 

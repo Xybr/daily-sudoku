@@ -287,24 +287,155 @@ static func row_highlight_box(accent: Color) -> StyleBoxFlat:
 
 ## The one entry point for every button in the game: makes a Button named
 ## `node_name` showing `text` and wires it (see wire_button()).
-static func make_button(node_name: String, text: String = "") -> Button:
+static func make_button(node_name: String, text: String = "", tap: bool = true) -> Button:
 	var b := Button.new()
 	b.name = node_name
 	b.text = text
-	wire_button(b)
+	wire_button(b, tap)
 	return b
 
 
 ## Every button (made here, in a scene, or an IconButton) passes through
-## this once: it never takes keyboard focus, and it is the seam where press
-## feedback (scale, tap sound, haptics; Stage 10) gets attached in one place.
-static func wire_button(b: BaseButton) -> void:
+## this once: it never takes keyboard focus, and it gets the press feedback
+## in one place (Stage 10):
+## - it shrinks a little while held (press_scale(), easing in and out over
+##   PRESS_SECONDS). The shrink is drawn only (the canvas item's transform),
+##   never Control.scale, so hit-testing and layout keep the full rect: a
+##   held touch that jitters near the edge stays a press. It is back to full
+##   size on release, at once when hidden or disabled while held, and never
+##   shrinks with reduced_motion;
+## - a press plays the tap sound with a light haptic tick (Feedback.cue_tap).
+##   `tap` false leaves it out for buttons whose action makes its own sound
+##   (the pad digits; Hint, Erase, Undo; the Settings Sound / Vibration
+##   choices, which confirm the new state themselves).
+## Visual only: never blocks input or touches a game. Wiring a button again
+## with another `tap` warns (the first wiring stays).
+static func wire_button(b: BaseButton, tap: bool = true) -> void:
 	b.focus_mode = Control.FOCUS_NONE
+	if b.has_meta(WIRED_META):
+		if b.get_meta(TAP_META) != tap:
+			push_warning("UiTheme.wire_button: %s already wired with tap = %s" % [b.name, b.get_meta(TAP_META)])
+		return
 	b.set_meta(WIRED_META, true)
+	b.set_meta(TAP_META, tap)
+	b.button_down.connect(_press_in.bind(b))
+	b.button_up.connect(_press_out.bind(b))
+	b.visibility_changed.connect(_press_reset.bind(b))
+	b.draw.connect(_press_check.bind(b))
+	if tap:
+		b.pressed.connect(Feedback.cue_tap)
 
 
-## Meta set on every button wired by wire_button() (tests check it).
+## Meta set on every button wired by wire_button() (tests check it), and
+## whether its press plays the tap sound.
 const WIRED_META: StringName = &"ui_wired"
+const TAP_META: StringName = &"ui_tap"
+## The drawn press scale now and the one it is heading to.
+const PRESS_META: StringName = &"ui_press"
+const PRESS_TARGET_META: StringName = &"ui_press_target"
+const PRESS_TWEEN_META: StringName = &"ui_press_tween"
+
+
+## The scale of `b` while held: PRESS_SCALE, or less shrink on a large
+## control (at most PRESS_MAX_PIXELS off each side).
+static func press_scale(b: Control) -> float:
+	var longest: float = maxf(1.0, maxf(b.size.x, b.size.y))
+	return 1.0 - minf(1.0 - PRESS_SCALE, PRESS_MAX_PIXELS * 2.0 / longest)
+
+
+## The drawn scale of `b` now (1 = full size) and the one it eases to.
+static func drawn_press_scale(b: Control) -> float:
+	return b.get_meta(PRESS_META, 1.0)
+
+
+static func press_target(b: Control) -> float:
+	return b.get_meta(PRESS_TARGET_META, 1.0)
+
+
+static func _press_in(b: BaseButton) -> void:
+	if reduced_motion or not is_instance_valid(b):
+		return
+	_press_to(b, press_scale(b))
+
+
+static func _press_out(b: BaseButton) -> void:
+	if is_instance_valid(b) and (press_target(b) != 1.0 or drawn_press_scale(b) != 1.0):
+		_press_to(b, 1.0)
+
+
+## Back to full size at once (hidden, or disabled while held).
+static func _press_reset(b: BaseButton) -> void:
+	if is_instance_valid(b) and (press_target(b) != 1.0 or drawn_press_scale(b) != 1.0):
+		_kill_press_tween(b)
+		b.set_meta(PRESS_TARGET_META, 1.0)
+		_set_press(1.0, b)
+
+
+static func _press_check(b: BaseButton) -> void:
+	if b.disabled and (press_target(b) != 1.0 or drawn_press_scale(b) != 1.0):
+		_press_reset.call_deferred(b)  # not from inside its own draw
+
+
+static func _press_to(b: BaseButton, target: float) -> void:
+	_kill_press_tween(b)
+	b.set_meta(PRESS_TARGET_META, target)
+	var from: float = drawn_press_scale(b)
+	if reduced_motion or not b.is_inside_tree() or is_equal_approx(from, target):
+		_set_press(target, b)
+		return
+	var tw: Tween = b.create_tween()
+	tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(_set_press.bind(b), from, target, PRESS_SECONDS)
+	b.set_meta(PRESS_TWEEN_META, tw)
+
+
+static func _kill_press_tween(b: BaseButton) -> void:
+	var tw: Variant = b.get_meta(PRESS_TWEEN_META) if b.has_meta(PRESS_TWEEN_META) else null
+	if tw is Tween and (tw as Tween).is_valid():
+		(tw as Tween).kill()
+	if b.has_meta(PRESS_TWEEN_META):
+		b.remove_meta(PRESS_TWEEN_META)
+
+
+## Draw `b` at scale `s` about its centre: only its canvas item's transform
+## (Control keeps its own, unscaled, for layout and hit-testing).
+static func _set_press(s: float, b: BaseButton) -> void:
+	if not is_instance_valid(b):
+		return
+	b.set_meta(PRESS_META, s)
+	var pivot: Vector2 = b.size * 0.5
+	var xf: Transform2D = b.get_transform() * Transform2D(0.0, Vector2(s, s), 0.0, pivot * (1.0 - s))
+	RenderingServer.canvas_item_set_transform(b.get_canvas_item(), xf)
+
+
+# --- Motion (Stage 10) ---------------------------------------------------------
+# Every duration of the UI's motion lives here. Real time, visual only: none
+# of it blocks input, changes a game or touches its clock, and any input
+# finishes a transition, the solve burst or the count-up at once.
+
+## The incoming screen fades in from the background (Main).
+const TRANSITION_SECONDS: float = 0.22
+## The Settings panel fades in.
+const PANEL_FADE_SECONDS: float = 0.16
+## A held button shrinks to this (see press_scale()), easing over
+## PRESS_SECONDS.
+const PRESS_SCALE: float = 0.96
+const PRESS_MAX_PIXELS: float = 5.0
+const PRESS_SECONDS: float = 0.07
+## The confetti burst over the board when the Solved panel appears.
+const BURST_SECONDS: float = 1.6
+## The Solved panel's time counts up from zero over this.
+const COUNT_UP_SECONDS: float = 0.7
+## Reduced motion: transitions, the burst and the count-up are skipped and
+## buttons don't shrink (the completion wave still plays: it leads into the
+## panel). Off by default; nothing sets it yet (one switch for a future
+## setting or OS flag).
+static var reduced_motion: bool = false
+
+
+## `seconds`, or 0 with reduced motion (skip the animation).
+static func motion(seconds: float) -> float:
+	return 0.0 if reduced_motion else seconds
 
 
 ## Apply the active palette's normal / hover / pressed / disabled boxes and
@@ -335,14 +466,78 @@ static func style_button(button: Button, active: bool = false, elevation: Elevat
 	for c: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color"]:
 		button.add_theme_color_override(c, p.text_on_active if active else p.text)
 	button.add_theme_color_override(&"font_disabled_color", p.text_on_active if active else p.text_disabled)
+	if button.has_meta(GEAR_META):
+		_make_gear_room(button)
+
+
+## A text button that leads with a drawn gear (Settings): the text moves
+## right by the gear's room and the gear is drawn before it, so the pair is
+## centred. Call once; style_button() keeps the room.
+static func lead_with_gear(button: Button) -> void:
+	button.set_meta(GEAR_META, true)
+	_make_gear_room(button)
+	button.draw.connect(_draw_gear_lead.bind(button))
+
+
+const GEAR_META: StringName = &"ui_gear"
+## The leading gear's size relative to the font size, and its gap to the
+## text.
+const GEAR_LEAD_SCALE: float = 0.95
+const GEAR_LEAD_GAP: float = 10.0
+
+
+static func _gear_room(button: Button) -> float:
+	return button.get_theme_font_size(&"font_size") * GEAR_LEAD_SCALE + GEAR_LEAD_GAP
+
+
+static func _make_gear_room(button: Button) -> void:
+	var room: float = _gear_room(button)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		if button.has_theme_stylebox_override(state):
+			button.get_theme_stylebox(state).content_margin_left = room
+
+
+static func _draw_gear_lead(button: Button) -> void:
+	var fs: int = button.get_theme_font_size(&"font_size")
+	var font: Font = button.get_theme_font(&"font")
+	var tw: float = font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var g: float = fs * GEAR_LEAD_SCALE
+	var text_left: float = (button.size.x + _gear_room(button) - tw) * 0.5
+	var color: Color = button.get_theme_color(&"font_disabled_color" if button.disabled else &"font_color")
+	IconButton.draw_gear(button, Vector2(text_left - GEAR_LEAD_GAP - g * 0.5, button.size.y * 0.5), g, color)
+
+
+## A choice of a segmented control (the Settings panel): `on` is a light
+## tint of the primary blue (CHOICE_TINT_ALPHA over the track) with a blue
+## edge and the accent text, so the panel's only solid primary is Done; off
+## is a plain segment (style_segment).
+static func style_choice(button: Button, on: bool) -> void:
+	var p: Palette = palette
+	if not on:
+		style_segment(button, p.button_bg_active, false)
+		return
+	var fill: Color = p.button_bg.blend(Color(p.button_bg_active, CHOICE_TINT_ALPHA))
+	var sb: StyleBoxFlat = box(fill, p.button_bg_active, CHOICE_BORDER, RADIUS_SMALL)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		button.add_theme_stylebox_override(state, sb)
+	button.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
+	for c: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color",
+			&"font_disabled_color"]:
+		button.add_theme_color_override(c, p.accent)
+
+
+## The selected choice's tint and edge (style_choice()).
+const CHOICE_TINT_ALPHA: float = 0.16
+const CHOICE_BORDER: int = 2
 
 
 ## A segment of a segmented control (the leaderboard's difficulty tabs):
-## `on` fills it with `accent` (text_on_accent); off it is transparent on the
+## `on` fills it with `accent` (text_on_accent, or `on_text` when given);
+## off it is transparent on the
 ## track, with a hover tint. `margin_top` / `margin_bottom` (>= 0) place the
 ## text (room for the pip meter under it).
 static func style_segment(button: Button, accent: Color, on: bool, margin_top: float = -1.0,
-		margin_bottom: float = -1.0) -> void:
+		margin_bottom: float = -1.0, on_text: Color = Color(0, 0, 0, 0)) -> void:
 	var p: Palette = palette
 	var clear := Color(p.button_bg_hover, 0.0)
 	if on:
@@ -363,4 +558,4 @@ static func style_segment(button: Button, accent: Color, on: bool, margin_top: f
 		sb.content_margin_bottom = margin_bottom
 	for c: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color",
 			&"font_disabled_color"]:
-		button.add_theme_color_override(c, p.text_on_accent if on else p.text)
+		button.add_theme_color_override(c, (on_text if on_text.a > 0.0 else p.text_on_accent) if on else p.text)
