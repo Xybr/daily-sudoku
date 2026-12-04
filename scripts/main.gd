@@ -79,6 +79,8 @@ const IO_WARNING: String = "Couldn't read your saved files — progress won't be
 ## than it is tall (the portrait layout); a 480 x 480 window still shows the
 ## landscape layout, scaled down.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(480, 480)
+## Most of the usable screen a scaled-up HiDPI window may take.
+const HIDPI_SCREEN_SHARE: float = 0.9
 
 var save_path: String = SaveStore.DEFAULT_PATH
 var leaderboard_path: String = Leaderboard.DEFAULT_PATH
@@ -158,6 +160,7 @@ func _ready() -> void:
 	var window: Window = get_window()
 	if window != null and window == get_tree().root and not OS.has_feature("mobile"):
 		window.min_size = MIN_WINDOW_SIZE
+		_fit_hidpi_window(window)
 	today = today_fn.call()
 	store = SaveStore.new(save_path)
 	store.load_file()
@@ -621,6 +624,24 @@ func poll_generation() -> void:
 
 
 # --- Defaults for the seams ------------------------------------------------------
+
+## On a Retina Mac the window opens at the project size in pixels, half its
+## intended size on screen. Scale it (and its minimum) by the display's scale,
+## kept within 90% of the usable screen, and centre it. No-op where the scale
+## is 1 (Windows, Linux, headless).
+func _fit_hidpi_window(window: Window) -> void:
+	var screen: int = window.current_screen
+	var scale: float = DisplayServer.screen_get_scale(screen)
+	if scale <= 1.0:
+		return
+	var usable: Rect2i = DisplayServer.screen_get_usable_rect(screen)
+	var want := Vector2(window.size) * scale
+	var fit: float = minf(1.0, minf(usable.size.x * HIDPI_SCREEN_SHARE / want.x,
+		usable.size.y * HIDPI_SCREEN_SHARE / want.y))
+	window.min_size = Vector2i(Vector2(MIN_WINDOW_SIZE) * scale)
+	window.size = Vector2i(want * fit)
+	window.position = usable.position + (usable.size - window.size) / 2
+
 
 func _system_touch() -> bool:
 	return DisplayServer.is_touchscreen_available()
