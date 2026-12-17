@@ -12,3 +12,6 @@ export_credentials.cfg
 
 # macOS
 .DS_Store
+
+# Release workflow output
+dist/
