@@ -1,15 +1,9 @@
-# Build Daily Sudoku for Windows, macOS and Linux.
+# Build Daily Sudoku for Windows and Linux.
 #
 # Push a version tag (git tag v1.2.3 && git push origin v1.2.3) to run the tests,
-# build all three platforms and publish them as a GitHub release. Running the
+# build both platforms and publish them as a GitHub release. Running the
 # workflow by hand (Actions > Release > Run workflow) builds everything and
 # keeps the files as workflow artifacts, without making a release.
-#
-# Secrets (Settings > Secrets and variables > Actions); see README.md:
-#   MACOS_CERT_P12_BASE64     "Developer ID Application" certificate + private key (.p12), base64
-#   MACOS_CERT_PASSWORD       password of that .p12
-#   APPLE_ID                  Apple ID email used for notarization
-#   APPLE_APP_PASSWORD        app-specific password for that Apple ID
 name: Release
 
 on:
@@ -27,7 +21,6 @@ concurrency:
 env:
   # Keep in step with the editor the project is developed on.
   GODOT_VERSION: "4.7.2"
-  APPLE_TEAM_ID: 88EQ9KVLU5
 
 jobs:
   version:
@@ -112,83 +105,10 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
-  macos:
-    name: macOS
-    needs: [version, test]
-    runs-on: macos-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Godot and export templates
-        run: |
-          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
-          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          ditto -x -k godot.zip "$RUNNER_TEMP/godot"
-          sudo mkdir -p /usr/local/bin
-          sudo ln -sf "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" /usr/local/bin/godot
-          dest="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$dest"
-          ditto -x -k templates.tpz "$RUNNER_TEMP/tpz"
-          mv "$RUNNER_TEMP"/tpz/templates/* "$dest"/
-          rm godot.zip templates.tpz
-      - name: Set up the signing keychain and notary login
-        env:
-          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          for s in MACOS_CERT_P12_BASE64 MACOS_CERT_PASSWORD APPLE_ID APPLE_APP_PASSWORD; do
-            if [[ -z "${!s}" ]]; then
-              echo "::error::The $s secret is not set (see README.md, Releasing)."
-              exit 1
-            fi
-          done
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          keychain_password="$(uuidgen)"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          echo "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-          rm "$RUNNER_TEMP/cert.p12"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          security default-keychain -s "$keychain"
-          security find-identity -v -p codesigning "$keychain"
-          xcrun notarytool store-credentials dailysudoku-notary \
-            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" \
-            --keychain "$keychain"
-          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-      - name: Stamp version
-        run: tools/stamp_version.sh "$VERSION"
-      - name: Import
-        run: godot --headless --path . --import
-      - name: Export, sign and notarize
-        env:
-          NOTARY_PROFILE: dailysudoku-notary
-        run: |
-          zsh tools/export_macos.sh
-          mkdir -p dist
-          mv ../build/DailySudoku.dmg "dist/DailySudoku-${VERSION}-macos.dmg"
-      - name: Remove the signing keychain
-        if: always()
-        run: |
-          if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
-            security delete-keychain "$SIGNING_KEYCHAIN" || true
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/*.dmg
-          if-no-files-found: error
-
   release:
     name: Publish release
     if: github.ref_type == 'tag'
-    needs: [version, desktop, macos]
+    needs: [version, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write

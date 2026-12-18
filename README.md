@@ -11,12 +11,11 @@ Get the latest build from the [Releases page](https://github.com/Xybr/daily-sudo
 | Platform | File | Notes |
 | --- | --- | --- |
 | Windows (64-bit) | `DailySudoku-<version>-windows-x86_64.zip` | Unzip and run `DailySudoku.exe`. The exe isn't code-signed, so SmartScreen may warn the first time: choose **More info → Run anyway**. |
-| macOS 10.13+ (Intel and Apple silicon) | `DailySudoku-<version>-macos.dmg` | Signed and notarized. Open the DMG and drag Daily Sudoku to Applications. |
 | Linux (x86_64) | `DailySudoku-<version>-linux-x86_64.tar.gz` | `tar xzf DailySudoku-*-linux-x86_64.tar.gz` then run `DailySudoku/DailySudoku.x86_64`. |
 
 `SHA256SUMS.txt` on each release lists the checksums of the files.
 
-Android, iPhone and iPad builds aren't on the Releases page yet.
+macOS, Android, iPhone and iPad builds aren't on the Releases page yet.
 
 ## How to play
 
@@ -69,7 +68,7 @@ The test runner exits with a non-zero code if anything fails. Add `-- --sample=3
 
 ## Releasing
 
-Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Pushing a version tag runs the tests, builds Windows, macOS and Linux, signs and notarizes the macOS DMG, and publishes a GitHub release with notes generated from the commits:
+Releases are built by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Pushing a version tag runs the tests, builds Windows and Linux, and publishes a GitHub release with notes generated from the commits:
 
 ```sh
 git tag v1.1.0
@@ -79,29 +78,6 @@ git push origin v1.1.0
 Tags must be `vMAJOR.MINOR.PATCH`. The workflow stamps that version into every platform (`tools/stamp_version.sh`) and sets the build number to MAJOR×10000 + MINOR×100 + PATCH (v1.1.0 is build 10100).
 
 You can also run the workflow by hand from the **Actions** tab (**Release → Run workflow**). It builds everything and attaches the files to the run as artifacts, without making a release.
-
-### One-time setup: secrets
-
-The macOS build needs these, added in the repository under **Settings → Secrets and variables → Actions**. The `gh` commands below read files or prompt for the value, so nothing ends up in your shell history.
-
-| Secret | What it is |
-| --- | --- |
-| `MACOS_CERT_P12_BASE64` | Your **Developer ID Application** certificate with its private key, exported as a .p12 and base64 encoded |
-| `MACOS_CERT_PASSWORD` | The password you gave the .p12 when exporting it |
-| `APPLE_ID` | The Apple ID email used for notarization |
-| `APPLE_APP_PASSWORD` | An app-specific password for that Apple ID, made at [account.apple.com](https://account.apple.com) under Sign-In and Security |
-
-Set them on the Mac. First export the certificate: open Keychain Access, find **Developer ID Application: …** under My Certificates, expand it so the private key is selected too, and choose **File → Export Items** as a .p12 with a password. Then:
-
-```sh
-base64 -i DeveloperID.p12 | gh secret set MACOS_CERT_P12_BASE64
-gh secret set MACOS_CERT_PASSWORD
-gh secret set APPLE_ID
-gh secret set APPLE_APP_PASSWORD
-rm DeveloperID.p12
-```
-
-The workflow only reads these in the jobs that sign, deletes the temporary keychain when the job ends, and never writes them to the log.
 
 ### Updating Godot
 
